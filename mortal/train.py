@@ -255,12 +255,13 @@ def train():
         challenger = load_engine_from_state(state_file, device, 'mortal')
         champion = load_engine_from_state(baseline_file, device, 'baseline')
         env = OneVsThree(disable_progress_bar = False, log_dir = log_dir)
-        total_score = env.py_vs_py(
+        detail = env.py_vs_py_detail(
             challenger = challenger,
             champion = champion,
             seed_start = (10000, secrets.randbits(64)),
             seed_count = seed_count,
         )
+        total_score = sum(d[i % 4] for i, d in enumerate(detail))
         avg_score = total_score / games
         logging.info(
             f'test play at step {steps:,}: {games} games, '

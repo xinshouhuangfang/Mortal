@@ -60,7 +60,7 @@ class TestPlayer:
             disable_progress_bar = False,
             log_dir = self.log_dir,
         )
-        env.py_vs_py(
+        env.py_vs_py_detail(
             challenger = engine_chal,
             champion = self.baseline_engine,
             seed_start = (10000, 0x2000),
@@ -134,11 +134,14 @@ class TrainPlayer:
             disable_progress_bar = False,
             log_dir = self.log_dir,
         )
-        total_score = env.py_vs_py(
+        detail = env.py_vs_py_detail(
             challenger = engine_chal,
             champion = self.baseline_engine,
             seed_start = (self.train_seed, self.train_key),
             seed_count = self.seed_count,
+        )
+        total_score = sum(
+            d[i % 4] for i, d in enumerate(detail)
         )
         self.repeat_counter += 1
         if self.repeat_counter == self.repeats:

@@ -135,7 +135,7 @@ def train():
 
     adv_hist = collections.Counter(advantage_all.tolist())
     logging.info(
-        f'advantage (= (final match score - 25000) // 1000 of the tracked player, '
+        f'advantage (= (final match score - 25000) of the tracked player, '
         f'same for every decision of a match) mean={advantage_all.mean():.3f} '
         f'std={advantage_all.std():.3f}'
     )
@@ -314,6 +314,13 @@ def train():
                 entropy_loss = entropy * entropy_weight
                 loss = -(clip_loss + entropy_loss).mean()
                 clip_frac = (loss1 > min_loss).float().mean()
+        elif loss_mode == 'bc':
+            with torch.autocast(device.type, enabled=enable_amp):
+                dist = Categorical(probs=policy_net(mortal(obs), masks))
+                log_prob = dist.log_prob(actions)
+                entropy = dist.entropy().view(-1, 1)
+                loss = -log_prob.mean()
+                ratio = torch.ones_like(advantage)
         else:
             with torch.autocast(device.type, enabled=enable_amp):
                 dist = Categorical(probs=policy_net(mortal(obs), masks))

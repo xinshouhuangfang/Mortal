@@ -61,13 +61,14 @@ def main():
 
     seeds = games // 4
     env = OneVsThree(disable_progress_bar = False, log_dir = log_dir)
-    total_score = env.py_vs_py(
+    detail = env.py_vs_py_detail(
         challenger = challenger,
         champion = champion,
         seed_start = (200, seed_key),
         seed_count = seeds,
     )
     n_games = seeds * 4
+    total_score = sum(d[i % 4] for i, d in enumerate(detail))
     avg_score = total_score / n_games
     print(f'challenger total_score: {total_score} ({avg_score:.3f} /game) over {n_games} games')
     print(f'logs saved to {log_dir}')

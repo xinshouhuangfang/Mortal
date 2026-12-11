@@ -1,0 +1,52 @@
+# 当前模型（DAgger r2）
+
+- 文件：`mortal/mortal.pth`（Git LFS）
+- 来源：`baseline.pth` → BC（老师 `heuristic.py`）→ DAgger r2（老师 `heuristic_v2.py`）
+- 训练：3000 局 on-policy 对局 + v2 重标注，12 epoch，batch 64，lr 1e-4；
+  对老师动作的 argmax 一致率 **99.1%**。
+
+## 评测
+
+统一 seed（`94000`, key `0xD00D`），500 seeds = 2000 局，分数尺度为 **6/2**：
+
+| 对手 | 自摸率 | 流局率 | 净分/局 |
+|---|---|---|---|
+| `baseline.pth` | 26.2% | 18.3% | **+0.462** |
+| `heuristic.py`（v1） | 22.5% | 14.3% | +0.087 |
+| `heuristic_v2.py`（v2） | 20.7% | 11.7% | −0.110 |
+
+参考：v2 规则 agent vs baseline 为 +0.579/局。
+
+## 对局
+
+```bash
+cd mortal
+
+# 对当前模型
+python play_human.py --state mortal.pth --games 5
+
+# 更强的规则对手
+python play_human.py --opponent heuristic_v2 --games 5
+
+# 赛后分析（对比 v2）
+python analyze_play.py --last 5
+```
+
+## 规则
+
+单 kyoku；只能自摸（无荣和）；赢家 +6、其余三家各 −2；流局全 0；
+无宝牌 / 赤宝 / 立直 / 吃。
+
+## 相关脚本
+
+- `one_vs_three.py`：1v3 对局；`[1v3.challenger].type` 支持
+  `model` / `heuristic` / `heuristic_v2` / `heuristic_v3`。
+- `heuristic.py` / `heuristic_v2.py` / `heuristic_v3.py`：规则 agent。
+- `train_1v3_logs.py`：在 1v3 日志上训练，`loss = bc | online | awr`。
+- `analyze_play.py`：人机牌谱分析（对比 v2 的进张损失）。
+- `rescale_logs.py`：把旧 6000 尺度牌谱的 deltas 迁移到 6/2 尺度。
+
+## 分数尺度
+
+`libriichi` 与训练脚本已统一为 6/2：日志 deltas 只有 `-2 / 0 / +6`，
+训练优势同为 `-2 / 0 / +6`。旧牌谱需要运行一次 `rescale_logs.py`。

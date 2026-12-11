@@ -75,7 +75,7 @@ class FileDatasetsIter(IterableDataset):
                                 player_id = game.take_player_id()
                                 final_scores = np.asarray(game.take_grp().take_final_scores())
 
-                                kyoku_rewards = (final_scores[player_id] - 25000) // 1000
+                                kyoku_rewards = (final_scores[player_id] - 25000)
 
                                 steps_to_done = np.zeros(game_size, dtype=np.int64)
                                 for i in reversed(range(game_size)):
@@ -133,7 +133,7 @@ class FileDatasetsIter(IterableDataset):
                                 masks = np.stack(game.take_masks())
                                 player_id = game.take_player_id()
                                 final_scores = np.asarray(game.take_grp().take_final_scores())
-                                kyoku_reward = (final_scores[player_id] - 25000) // 1000
+                                kyoku_reward = (final_scores[player_id] - 25000)
 
                                 advantage = np.full(game_size, kyoku_reward, dtype=np.float64)
 
@@ -187,7 +187,7 @@ class FileDatasetsIter(IterableDataset):
                             masks = np.stack(game.take_masks())
                             player_id = game.take_player_id()
                             final_scores = np.asarray(game.take_grp().take_final_scores())
-                            kyoku_reward = (final_scores[player_id] - 25000) // 1000
+                            kyoku_reward = (final_scores[player_id] - 25000)
                             for j in range(game_size):
                                 yield obs[j], actions[j], masks[j], kyoku_reward
 

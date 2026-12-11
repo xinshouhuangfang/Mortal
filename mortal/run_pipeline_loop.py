@@ -72,9 +72,9 @@ def main():
             for cmd in PIPELINE:
                 run(cmd, log_file)
 
-            score = parse_total_score(run('python one_vs_three.py', log_file))
-            print(f'one_vs_three total_score: {score}', flush=True)
-            log_file.write(f'one_vs_three total_score: {score}\n')
+            score = parse_win_rate(run('python one_vs_three.py', log_file))
+            print(f'one_vs_three challenger win rate (1e-6): {score}', flush=True)
+            log_file.write(f'one_vs_three challenger win rate (1e-6): {score}\n')
             log_file.flush()
 
             if score > best:
@@ -95,12 +95,12 @@ def main():
                 log_file.flush()
 
 
-def parse_total_score(output):
+def parse_win_rate(output):
     import re
-    matches = re.findall(r'challenger total_score: (-?\d+)', output)
+    matches = re.findall(r'challenger win_rate: ([0-9.]+)', output)
     if not matches:
-        raise SystemExit(f'could not parse total_score from one_vs_three output:\n{output}')
-    return int(matches[-1])
+        raise SystemExit(f'could not parse challenger win_rate from one_vs_three output:\n{output}')
+    return int(round(float(matches[-1]) * 1_000_000))
 
 
 if __name__ == '__main__':
