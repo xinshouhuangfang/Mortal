@@ -59,7 +59,26 @@ pub struct BoardState {
     tsumo_actor: u8,
     kans: u8,
 
+    /// 本地规则：杠点数延迟到和牌时结算（流局不支付）。
+    kan_records: Vec<KanRecord>,
+    /// 大明杠后的补牌机会：(杠者, 放杠者)。杠上开花由放杠者全额支付。
+    rinshan: Option<(u8, u8)>,
+
     log: Vec<EventExt>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum KanKind {
+    Daiminkan,
+    Kakan,
+    Ankan,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct KanRecord {
+    actor: u8,
+    kind: KanKind,
+    target: Option<u8>,
 }
 
 pub struct AgentContext<'a> {
@@ -219,6 +238,15 @@ impl BoardState {
         let is_ron = single_actor != single_target;
         self.board.kyotaku = 0; // Unlike honba, kyotaku in self will be cleared
 
+        // 抢杠：被抢的加杠不成立，因此不支付这次杠点数。
+        if is_ron {
+            if let Some(last) = self.kan_records.last() {
+                if last.kind == KanKind::Kakan && last.actor == single_target {
+                    self.kan_records.pop();
+                }
+            }
+        }
+
         // 本地规则：无里宝牌，结算时始终传空 `ura_indicators`。由于
         // `agari_points` 对外保留短路（宝牌番恒 0），此参数不影响算分。
         let ura_indicators: Vec<Tile> = vec![];
@@ -240,15 +268,59 @@ impl BoardState {
         // 两张牌，每张命中马牌使收益倍数 +1。
         let horses: Vec<Tile> = self.board.yama.iter().take(2).copied().collect();
         let hits = horses.iter().filter(|&&t| is_horse(t)).count() as i32;
-        let multiplier = if is_ron { 1 } else { 1 + hits };
+        let multiplier = 1 + hits;
         log::debug!(
             "horses={horses:?} hits={hits} multiplier={multiplier} tiles_left={}",
             self.tiles_left,
         );
 
+        let total = point.tsumo_total() * multiplier;
         let mut deltas = [0; 4];
-        deltas.fill(-point.tsumo_ko * multiplier);
-        deltas[single_actor as usize] = point.tsumo_total() * multiplier;
+        if is_ron {
+            // 抢杠：唯一非自摸和牌，全部由被抢杠者支付。
+            deltas[single_actor as usize] += total;
+            deltas[single_target as usize] -= total;
+        } else if let Some((kan_actor, payer)) = self.rinshan {
+            if kan_actor == single_actor {
+                // 杠上开花：全部由放杠者支付。
+                deltas[single_actor as usize] += total;
+                deltas[payer as usize] -= total;
+            } else {
+                deltas.fill(-point.tsumo_ko * multiplier);
+                deltas[single_actor as usize] = total;
+            }
+        } else {
+            deltas.fill(-point.tsumo_ko * multiplier);
+            deltas[single_actor as usize] = total;
+        }
+
+        // 杠点数（固定，不乘买马），仅和牌时结算。
+        for rec in &self.kan_records {
+            match rec.kind {
+                KanKind::Daiminkan => {
+                    if let Some(t) = rec.target {
+                        deltas[t as usize] -= 3;
+                        deltas[rec.actor as usize] += 3;
+                    }
+                }
+                KanKind::Kakan => {
+                    for p in 0..4 {
+                        if p != rec.actor as usize {
+                            deltas[p] -= 1;
+                        }
+                    }
+                    deltas[rec.actor as usize] += 3;
+                }
+                KanKind::Ankan => {
+                    for p in 0..4 {
+                        if p != rec.actor as usize {
+                            deltas[p] -= 2;
+                        }
+                    }
+                    deltas[rec.actor as usize] += 6;
+                }
+            }
+        }
 
         vec_add_assign(&mut self.kyoku_deltas, &deltas);
         let ura_markers = if self.player_states[single_actor as usize].self_riichi_accepted() {
@@ -298,6 +370,17 @@ impl BoardState {
             })
             .unwrap(); // Unwrap is safe because it is proven non-empty
 
+        if matches!(
+            ev.event,
+            Event::Dahai { .. }
+                | Event::Pon { .. }
+                | Event::Daiminkan { .. }
+                | Event::Kakan { .. }
+                | Event::Ankan { .. }
+        ) {
+            self.rinshan = None;
+        }
+
         match ev.event {
             Event::None => {
                 if self.tiles_left == 0 {
@@ -335,14 +418,36 @@ impl BoardState {
                 self.add_log(ev.clone());
                 self.tsumo_actor = actor;
                 self.kans += 1;
+                self.kan_records.push(KanRecord {
+                    actor,
+                    kind: KanKind::Ankan,
+                    target: None,
+                });
             }
 
-            Event::Daiminkan { actor, .. } | Event::Kakan { actor, .. } => {
+            Event::Daiminkan { actor, target, .. } => {
                 self.broadcast(&ev.event);
                 self.add_log(ev.clone());
-
                 self.tsumo_actor = actor;
                 self.kans += 1;
+                self.kan_records.push(KanRecord {
+                    actor,
+                    kind: KanKind::Daiminkan,
+                    target: Some(target),
+                });
+                self.rinshan = Some((actor, target));
+            }
+
+            Event::Kakan { actor, .. } => {
+                self.broadcast(&ev.event);
+                self.add_log(ev.clone());
+                self.tsumo_actor = actor;
+                self.kans += 1;
+                self.kan_records.push(KanRecord {
+                    actor,
+                    kind: KanKind::Kakan,
+                    target: None,
+                });
             }
 
             Event::Hora { actor, target, .. } => {

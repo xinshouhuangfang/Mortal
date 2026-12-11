@@ -423,15 +423,11 @@ impl BatchAgent for MortalBatchAgent {
                     state.brief_info(),
                 );
 
-                if actor == cans.target_actor {
-                    Event::Hora {
-                        actor,
-                        target: cans.target_actor,
-                        deltas: None,
-                        ura_markers: None,
-                    }
-                } else {
-                    Event::None
+                Event::Hora {
+                    actor,
+                    target: cans.target_actor,
+                    deltas: None,
+                    ura_markers: None,
                 }
             }
 

@@ -59,7 +59,7 @@ impl ActionCandidate {
     #[inline]
     #[must_use]
     pub const fn can_agari(&self) -> bool {
-        self.can_tsumo_agari
+        self.can_tsumo_agari || self.can_ron_agari
     }
 
     #[getter]
@@ -167,7 +167,7 @@ impl PlayerState {
                 if target == self.player_id {
                     ensure!(cans.can_tsumo_agari, "cannot tsumo agari");
                 } else {
-                    ensure!(false, "cannot ron agari");
+                    ensure!(cans.can_ron_agari, "cannot ron agari");
                 }
             }
 

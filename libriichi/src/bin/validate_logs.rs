@@ -213,7 +213,7 @@ fn process_path(path: &Path) -> Result<()> {
                     .as_ref()
                     .context("missing field `ura_markers`")?;
                 let deltas = deltas.context("missing field `deltas`")?;
-                let points = states[*actor as usize]
+                let _points = states[*actor as usize]
                     .agari_points(is_ron, ura)
                     .with_context(|| {
                         format!(
@@ -222,13 +222,11 @@ fn process_path(path: &Path) -> Result<()> {
                         )
                     })?;
 
-                if is_ron {
-                    ensure!(deltas[*actor as usize] >= points.ron);
-                } else if states[*actor as usize].is_oya() {
-                    ensure!(deltas[*actor as usize] >= points.tsumo_oya);
-                } else {
-                    ensure!(deltas[*actor as usize] >= points.tsumo_ko);
-                }
+                // Deltas include horse multipliers and delayed kan payments.
+                ensure!(
+                    deltas.iter().sum::<i32>() == 0,
+                    "deltas are not zero-sum at line {line}: {deltas:?}",
+                );
             }
             _ => (),
         }

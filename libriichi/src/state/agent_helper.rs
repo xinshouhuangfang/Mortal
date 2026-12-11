@@ -373,7 +373,7 @@ impl PlayerState {
     /// change.
     ///
     /// `ura_indicators` is used only when the actor has an accepted riichi.
-    pub fn agari_points(&self, is_ron: bool, ura_indicators: &[Tile]) -> Result<Point> {
+    pub fn agari_points(&self, is_ron: bool, _ura_indicators: &[Tile]) -> Result<Point> {
         ensure!(
             is_ron && self.last_cans.can_ron_agari || self.last_cans.can_tsumo_agari,
             "cannot agari"
@@ -381,17 +381,24 @@ impl PlayerState {
 
         // Local rules: fan is determined by the hand pattern only; the horse
         // multiplier is applied later by the arena.
-        return Ok(Point::simple(self.local_fan()));
+        return Ok(Point::simple(self.local_fan(is_ron)));
     }
 
     /// Local-rules fan count of the current (winning) hand.
-    fn local_fan(&self) -> i32 {
+    fn local_fan(&self, is_ron: bool) -> i32 {
+        let mut counts = self.tehai;
+        if is_ron {
+            if let Some(t) = self.last_kawa_tile {
+                let i = t.as_usize();
+                counts[i] = counts[i].saturating_add(1);
+            }
+        }
         let fuuro: Vec<Vec<u8>> = self.fuuro_overview[0]
             .iter()
             .map(|set| set.iter().map(|t| t.as_u8()).collect())
             .collect();
         let ankans: Vec<u8> = self.ankan_overview[0].iter().map(|t| t.as_u8()).collect();
-        crate::algo::fan::local_fan(&self.tehai, &fuuro, &ankans)
+        crate::algo::fan::local_fan(&counts, &fuuro, &ankans)
     }
 
     /// Kept for reference: the standard riichi scoring path is dead under the
