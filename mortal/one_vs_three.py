@@ -72,6 +72,11 @@ def main():
     engine_cham = make_engine(cfg['champion'], 'champion')
     engine_chal = make_engine(cfg['challenger'], 'challenger')
 
+    total_games = 0
+    total_wins = 0
+    total_draws = 0
+    total_chal_delta = 0
+
     seed_start = 200
     for i, seed in enumerate(range(seed_start, seed_start + seeds_per_iter * iters, seeds_per_iter)):
         print('-' * 50)
@@ -92,11 +97,30 @@ def main():
         games = len(detail)
         chal_wins = sum(1 for i, d in enumerate(detail) if d[i % 4] > 0)
         draws = sum(1 for d in detail if all(v == 0 for v in d))
+        cham_wins = games - chal_wins - draws
         chal_delta = sum(d[i % 4] for i, d in enumerate(detail))
         chal_rate = chal_wins / games if games else 0.0
         print(f'challenger win_rate: {chal_rate:.6f}')
         print(f'challenger: games={games} wins={chal_wins} draws={draws} '
-              f'avg_delta={chal_delta / games:+.0f} /game')
+              f'net={chal_delta:+d} ({chal_delta / games:+.4f}/game)')
+        print(f'champion:   games={games} wins={cham_wins} draws={draws} '
+              f'net={-chal_delta:+d} ({-chal_delta / (3 * games):+.4f}/seat/game)')
+
+        total_games += games
+        total_wins += chal_wins
+        total_draws += draws
+        total_chal_delta += chal_delta
+
+    if total_games:
+        print('=' * 60)
+        print(f'TOTAL: games={total_games} '
+              f'challenger_wins={total_wins} '
+              f'challenger_win_rate={total_wins / total_games:.6f} '
+              f'draws={total_draws}')
+        print(f'TOTAL: challenger net={total_chal_delta:+d} '
+              f'({total_chal_delta / total_games:+.4f}/game)')
+        print(f'TOTAL: champion net={-total_chal_delta:+d} '
+              f'({-total_chal_delta / (3 * total_games):+.4f}/seat/game)')
 
 if __name__ == '__main__':
     try:
