@@ -2,6 +2,7 @@
 //! single-player calculators and score lookups.
 
 pub mod agari;
+pub(crate) mod fan;
 pub mod point;
 pub mod shanten;
 pub mod sp;
@@ -44,6 +45,14 @@ fn parse_tehai(tehai: &[u8]) -> PyResult<[u8; 34]> {
 /// `len_div3` is the number of concealed meld slots left, i.e. 4 for a fully
 /// concealed hand, 3 with one open meld, and so on. Returns -1 for a complete
 /// hand, matching `PlayerState.shanten`.
+/// Local-rules fan count. `fuuro` are open melds (tile ids), `ankans` are
+/// concealed kan tiles.
+#[pyfunction(name = "fan")]
+fn calc_fan(tehai: Vec<u8>, fuuro: Vec<Vec<u8>>, ankans: Vec<u8>) -> PyResult<i32> {
+    let tiles = parse_tehai(&tehai)?;
+    Ok(fan::local_fan(&tiles, &fuuro, &ankans))
+}
+
 #[pyfunction(name = "shanten")]
 fn calc_shanten(tehai: Vec<u8>, len_div3: u8) -> PyResult<i8> {
     let tiles = parse_tehai(&tehai)?;
@@ -98,6 +107,7 @@ pub(crate) fn register_module(
 ) -> PyResult<()> {
     let m = PyModule::new(py, "algo")?;
     m.add_function(wrap_pyfunction!(calc_shanten, &m)?)?;
+    m.add_function(wrap_pyfunction!(calc_fan, &m)?)?;
     m.add_function(wrap_pyfunction!(best_discard, &m)?)?;
     add_submodule(py, prefix, super_mod, &m)
 }

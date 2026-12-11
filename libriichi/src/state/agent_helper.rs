@@ -379,10 +379,25 @@ impl PlayerState {
             "cannot agari"
         );
 
-        if true {
-            return Ok(Point::simple(1));
-        }
+        // Local rules: fan is determined by the hand pattern only; the horse
+        // multiplier is applied later by the arena.
+        return Ok(Point::simple(self.local_fan()));
+    }
 
+    /// Local-rules fan count of the current (winning) hand.
+    fn local_fan(&self) -> i32 {
+        let fuuro: Vec<Vec<u8>> = self.fuuro_overview[0]
+            .iter()
+            .map(|set| set.iter().map(|t| t.as_u8()).collect())
+            .collect();
+        let ankans: Vec<u8> = self.ankan_overview[0].iter().map(|t| t.as_u8()).collect();
+        crate::algo::fan::local_fan(&self.tehai, &fuuro, &ankans)
+    }
+
+    /// Kept for reference: the standard riichi scoring path is dead under the
+    /// current local rules.
+    #[allow(dead_code)]
+    fn standard_agari_points(&self, is_ron: bool, ura_indicators: &[Tile]) -> Result<Point> {
         // Here, 天和 and 地和 are handled individually as special cases, and
         // there is no multi yakuman for these two.
         if !is_ron && self.can_w_riichi {
