@@ -289,10 +289,10 @@ impl Stat {
             _ => (),
         });
 
-        // assume the starting point to be 25000
+        // assume the starting point to be 25000; with the local 6/2 scoring
+        // scale the net delta is already in the +/-6 unit.
         let final_score = cur_scores[player_id as usize];
         stat.point = final_score as i64 - 25000;
-        stat.point = stat.point / 1000;
 
         stat
     }

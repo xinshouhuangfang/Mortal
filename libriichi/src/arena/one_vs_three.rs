@@ -32,19 +32,17 @@ impl OneVsThree {
         }
     }
 
-    /// Returns the total score of the challenger (sum of per-game net delta
-    /// divided by 1000, floored per game).
-    pub fn py_vs_py(
+    /// Same as `py_vs_py` but returns the per-game net score deltas
+    /// (final score - 25000) of each seat instead of the (structurally zero
+    /// under the local single-kyoku rules) challenger total.
+    pub fn py_vs_py_detail(
         &self,
         challenger: PyObject,
         champion: PyObject,
         seed_start: (u64, u64),
         seed_count: u64,
         py: Python<'_>,
-    ) -> Result<i64> {
-        // `allow_threads` is required, otherwise it will block python GC to
-        // run, leading to memory leaks, since this function is doing long
-        // tasks.
+    ) -> Result<Vec<[i32; 4]>> {
         py.allow_threads(move || {
             let results = self.run_batch(
                 |player_ids| new_py_agent(challenger, player_ids),
@@ -53,12 +51,10 @@ impl OneVsThree {
                 seed_count,
             )?;
 
-            let total_score: i64 = results
+            Ok(results
                 .iter()
-                .enumerate()
-                .map(|(i, result)| (result.scores[i % 4] - 25000).div_euclid(1000) as i64)
-                .sum();
-            Ok(total_score)
+                .map(|r| r.scores.map(|s| s - 25000))
+                .collect())
         })
     }
 
