@@ -235,10 +235,20 @@ impl BoardState {
             .collect::<Result<Vec<_>>>()?;
 
         let point = points[single_actor as usize].unwrap();
+
+        // 本地规则：买马。和牌后从牌山底部（最后才会被摸到的两张）取最多
+        // 两张牌，每张命中马牌使收益倍数 +1。
+        let horses: Vec<Tile> = self.board.yama.iter().take(2).copied().collect();
+        let hits = horses.iter().filter(|&&t| is_horse(t)).count() as i32;
+        let multiplier = if is_ron { 1 } else { 1 + hits };
+        log::debug!(
+            "horses={horses:?} hits={hits} multiplier={multiplier} tiles_left={}",
+            self.tiles_left,
+        );
+
         let mut deltas = [0; 4];
-        deltas.fill(-point.tsumo_ko);
-        deltas[single_actor as usize] =
-            point.tsumo_total();
+        deltas.fill(-point.tsumo_ko * multiplier);
+        deltas[single_actor as usize] = point.tsumo_total() * multiplier;
 
         vec_add_assign(&mut self.kyoku_deltas, &deltas);
         let ura_markers = if self.player_states[single_actor as usize].self_riichi_accepted() {
@@ -431,6 +441,14 @@ impl BoardState {
         assert_eq!(idx, shape.0);
         arr.build()
     }
+}
+
+/// 本地规则买马命中牌：1/5/9 万、1/5/9 筒、1/5/9 条、红中、东风。
+fn is_horse(tile: Tile) -> bool {
+    matches!(
+        tile.as_usize(),
+        0 | 4 | 8 | 9 | 13 | 17 | 18 | 22 | 26 | 27 | 33
+    )
 }
 
 #[rustfmt::skip]
