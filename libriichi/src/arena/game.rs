@@ -1,7 +1,7 @@
 use super::board::{Board, BoardState, Poll};
 use super::result::GameResult;
 use crate::agent::BatchAgent;
-use crate::mjai::EventExt;
+use crate::mjai::{Event, EventExt};
 use std::time::Duration;
 use std::{array, mem};
 
@@ -111,11 +111,21 @@ impl Game {
     fn commit(&mut self, agents: &mut [Box<dyn BatchAgent>]) -> Result<Option<GameResult>> {
         if self.ended {
             let names = array::from_fn(|i| agents[self.indexes[i].agent_idx].name());
+            let game_log = mem::take(&mut self.game_log);
+            let winner = game_log
+                .iter()
+                .flatten()
+                .rev()
+                .find_map(|ev| match ev.event {
+                    Event::Hora { actor, .. } => Some(actor),
+                    _ => None,
+                });
             let game_result = GameResult {
                 names,
                 scores: self.scores,
                 seed: self.seed,
-                game_log: mem::take(&mut self.game_log),
+                game_log,
+                winner,
             };
 
             for idx in &self.indexes {

@@ -58,6 +58,31 @@ impl OneVsThree {
         })
     }
 
+    /// Same as `py_vs_py_detail` but also returns the winner seat per game
+    /// (`None` for a draw). Deltas can be positive for non-winners because of
+    /// delayed kan payments, so use this for win-rate statistics.
+    pub fn py_vs_py_result(
+        &self,
+        challenger: PyObject,
+        champion: PyObject,
+        seed_start: (u64, u64),
+        seed_count: u64,
+        py: Python<'_>,
+    ) -> Result<Vec<(Option<u8>, [i32; 4])>> {
+        py.allow_threads(move || {
+            let results = self.run_batch(
+                |player_ids| new_py_agent(challenger, player_ids),
+                |player_ids| new_py_agent(champion, player_ids),
+                seed_start,
+                seed_count,
+            )?;
+            Ok(results
+                .iter()
+                .map(|r| (r.winner, r.scores.map(|s| s - 25000)))
+                .collect())
+        })
+    }
+
     /// Plays `seed_count` single hanchans with the human fixed at seat 0 (East)
     /// against the given engine at seats 1/2/3. Returns the per-game net score
     /// deltas (final score - 25000) of each player.

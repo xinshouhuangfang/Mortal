@@ -88,17 +88,17 @@ def main():
             disable_progress_bar = False,
             log_dir = log_dir,
         )
-        detail = env.py_vs_py_detail(
+        results = env.py_vs_py_result(
             challenger = engine_chal,
             champion = engine_cham,
             seed_start = (seed, key),
             seed_count = seeds_per_iter,
         )
-        games = len(detail)
-        chal_wins = sum(1 for i, d in enumerate(detail) if d[i % 4] > 0)
-        draws = sum(1 for d in detail if all(v == 0 for v in d))
+        games = len(results)
+        chal_wins = sum(1 for i, (w, _) in enumerate(results) if w == i % 4)
+        draws = sum(1 for (w, _) in results if w is None)
         cham_wins = games - chal_wins - draws
-        chal_delta = sum(d[i % 4] for i, d in enumerate(detail))
+        chal_delta = sum(d[i % 4] for i, (_, d) in enumerate(results))
         chal_rate = chal_wins / games if games else 0.0
         print(f'challenger win_rate: {chal_rate:.6f}')
         print(f'challenger: games={games} wins={chal_wins} draws={draws} '

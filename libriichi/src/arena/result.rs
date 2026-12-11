@@ -19,6 +19,9 @@ pub struct GameResult {
     pub scores: [i32; 4],
     pub seed: (u64, u64),
     pub game_log: Vec<Vec<EventExt>>,
+    /// 和牌者座位；流局为 None。（杠点数可能让非和牌者净分为正，
+    /// 因此不能用净分符号判断谁和牌。）
+    pub winner: Option<u8>,
 }
 
 impl GameResult {
