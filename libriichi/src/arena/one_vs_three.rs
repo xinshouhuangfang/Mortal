@@ -83,6 +83,29 @@ impl OneVsThree {
         })
     }
 
+    /// Runs a single game with the challenger at seat 0 and returns
+    /// `(net deltas, winner)`. Intended for counterfactual / search experiments.
+    pub fn py_vs_py_single(
+        &self,
+        challenger: PyObject,
+        champion: PyObject,
+        seed_start: (u64, u64),
+        py: Python<'_>,
+    ) -> Result<([i32; 4], Option<u8>)> {
+        py.allow_threads(move || {
+            let results = self.run_batch_with_layout(
+                |player_ids| new_py_agent(challenger, player_ids),
+                |player_ids| new_py_agent(champion, player_ids),
+                seed_start,
+                1,
+                1,
+                &[[0, 1, 1, 1]],
+            )?;
+            let r = &results[0];
+            Ok((r.scores.map(|s| s - 25000), r.winner))
+        })
+    }
+
     /// Plays `seed_count` single hanchans with the human fixed at seat 0 (East)
     /// against the given engine at seats 1/2/3. Returns the per-game net score
     /// deltas (final score - 25000) of each player.
