@@ -80,6 +80,7 @@ arena 每个 seed 打 4 局，**同一副牌、只轮换座位**。所以：
 | Oracle 特征价值（隐藏手牌+未来摸牌） | AUC 0.8607；隐藏信息是结果的决定因素 |
 | Oracle 动作审计（84 候选） | 强制 oracle 最优切牌 mean Δ **−0.286**，不如 v2 |
 | 反事实 Oracle Q 试点（500 状态/5727 样本） | 修正特征后 mean Δ −0.59~−0.93；阶段 0 止损 |
+| 反事实 Oracle Q 扩大（2000 状态/22802 样本，pairwise+锚定 v2） | pairwise acc 0.5126；各阈值无稳定正收益，最终止损 |
 
 ### 关键统计事实
 
@@ -208,3 +209,16 @@ v2 仍是当前最强策略，r3 仍是最强模型；继续投入需要 10 万�
 
 脚本位置：`/tmp/opencode/value2/`（oracle_features.py、oracle_action_audit.py、
 oracle_q_dataset.py、oracle_q_v2.py 等）。
+
+
+### 2000-state 扩大结果（2026-12-18，最终止损）
+
+- 数据：2000 seeds / 22,802 状态-动作样本（第 3 次切牌，所有候选切牌，
+  同 seed 强制动作），train 1600 / val 400 seeds。
+- 模型：129 维（动作前状态 + 动作 one-hot + `is_v2`），MLP 256×2，
+  pairwise 排序损失（margin=2）。
+- 留出集：pairwise 准确率 **0.5126**（10,315 对）；锚定 v2 的阈值 selector
+  在 thr=0.5 时 mean Δ +0.030（better 63 / same 120 / worse 217），
+  thr=2.0 时 +0.120（18/320/62，均值被少数大胜拉高），thr=5 回到 v2。
+- 结论：4 倍数据 + 排序损失仍无可靠动作排序能力；按止损线终止
+  “反事实 Oracle Q → 蒸馏”项目。v2 仍是当前最强策略。
