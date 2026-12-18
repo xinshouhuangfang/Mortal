@@ -56,8 +56,8 @@ enable_augmentation = false
 augmented_first = false
 
 [resnet]
-conv_channels = 32
-num_blocks = 16
+conv_channels = 64
+num_blocks = 20
 
 [env]
 pts = [6.0, 4.0, 2.0, 0.0]
