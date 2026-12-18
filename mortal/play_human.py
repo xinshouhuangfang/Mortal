@@ -4,9 +4,9 @@
 You sit at East (seat 0) against three copies of one opponent. Game logs are
 saved to `log_dir` (default `play_human_logs/`) as .json.gz.
 
-Local rules reminder: tsumo only (no ron), winner +6000 and the other three
--2000, exhaustive draw 0. No dora/aka/riichi/chi, no yaku requirements, and a
-hanchan is a single kyoku.
+Local rules reminder: tsumo only, except ron on a robbed kan (chankan); winner
++6000 and the other three -2000, exhaustive draw 0. No dora/aka/riichi/chi, no
+yaku requirements, and a hanchan is a single kyoku.
 
 Usage:
   # against a trained checkpoint
@@ -101,8 +101,8 @@ def main():
     device = torch.device(config['control']['device'])
     engine = build_engine(args, device)
 
-    print('规则：只能自摸；赢家 +6000，其余三家各 -2000；流局全 0。')
-    print('      无荣和 / 宝牌 / 赤宝 / 立直 / 吃。')
+    print('规则：通常只能自摸；加杠可被抢杠荣和（唯一荣和）；赢家 +6000，其余三家各 -2000；流局全 0。')
+    print('      无宝牌 / 赤宝 / 立直 / 吃。')
     print(f'对手：{args.opponent}' + (f'（{args.state}）' if args.opponent == 'model' else ''))
     print()
 
@@ -120,8 +120,8 @@ def main():
     else:
         print('每次轮到你时，按提示输入：')
         print('  牌名（如 1m, 5p, E / S / W / N / P / F / C），或数字 0-36')
-        print('  指令：tsumo / pon / daiminkan / kakan / ankan / pass / none')
-        print('  （riichi / ron / chi 在本规则下不可用）')
+        print('  指令：tsumo / ron / pon / daiminkan / kakan / ankan / pass / none')
+        print('  （ron 仅用于抢杠；riichi / chi 在本规则下不可用）')
         print()
 
         env = OneVsThree(disable_progress_bar=True, log_dir=args.log_dir)

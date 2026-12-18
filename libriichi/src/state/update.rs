@@ -167,6 +167,7 @@ impl PlayerState {
         self.kans_on_board = 0;
         self.tehai_len_div3 = 4;
         self.has_next_shanten_discard = false;
+        self.hand_counts = [13; 4];
         // 本地规则：牌山 84 张（与 `BoardState.tiles_left` 同步）。
         self.tiles_left = 84;
         self.at_turn = 0;
@@ -174,7 +175,9 @@ impl PlayerState {
         self.kawa.iter_mut().for_each(|k| k.clear());
         self.last_tedashis.fill(None);
         self.kawa_overview.iter_mut().for_each(|k| k.clear());
+        self.kawa_display.iter_mut().for_each(|k| k.clear());
         self.fuuro_overview.iter_mut().for_each(|k| k.clear());
+        self.fuuro_from.iter_mut().for_each(|k| k.clear());
         self.ankan_overview.iter_mut().for_each(|k| k.clear());
         self.intermediate_kan.clear();
         self.intermediate_chi_pon = None;
@@ -206,6 +209,8 @@ impl PlayerState {
             "rule violation: attempt to tsumo from exhausted yama",
         );
         self.tiles_left -= 1;
+        let actor_rel = self.rel(actor);
+        self.hand_counts[actor_rel] += 1;
         if actor != self.player_id {
             return Ok(());
         }
@@ -254,6 +259,7 @@ impl PlayerState {
 
     fn dahai(&mut self, actor: u8, pai: Tile, tsumogiri: bool) -> Result<()> {
         let actor_rel = self.rel(actor);
+        self.hand_counts[actor_rel] = self.hand_counts[actor_rel].saturating_sub(1);
         if actor_rel == 0 {
             self.move_tile(pai, MoveType::Discard)?;
         } else {
@@ -274,6 +280,7 @@ impl PlayerState {
         };
         self.kawa[actor_rel].push(Some(kawa_item));
         self.kawa_overview[actor_rel].push(pai);
+        self.kawa_display[actor_rel].push(pai);
         self.last_kawa_tile = Some(pai);
 
         if !tsumogiri {
@@ -317,10 +324,23 @@ impl PlayerState {
         Ok(())
     }
 
+    fn remove_called_from_kawa_display(&mut self, target: u8, pai: Tile) {
+        let target_rel = self.rel(target);
+        if let Some(pos) = self.kawa_display[target_rel]
+            .iter()
+            .rposition(|&t| t == pai)
+        {
+            self.kawa_display[target_rel].remove(pos);
+        }
+    }
+
     fn pon(&mut self, actor: u8, target: u8, pai: Tile, consumed: [Tile; 2]) -> Result<()> {
         let actor_rel = self.rel(actor);
+        self.hand_counts[actor_rel] = self.hand_counts[actor_rel].saturating_sub(2);
         let full_set = consumed.into_iter().chain(iter::once(pai)).collect();
         self.fuuro_overview[actor_rel].push(full_set);
+        self.fuuro_from[actor_rel].push(Some(target));
+        self.remove_called_from_kawa_display(target, pai);
         self.intermediate_chi_pon = Some(ChiPon {
             consumed,
             target_tile: pai,
@@ -362,8 +382,11 @@ impl PlayerState {
 
     fn daiminkan(&mut self, actor: u8, target: u8, pai: Tile, consumed: [Tile; 3]) -> Result<()> {
         let actor_rel = self.rel(actor);
+        self.hand_counts[actor_rel] = self.hand_counts[actor_rel].saturating_sub(3);
         let full_set = consumed.into_iter().chain(iter::once(pai)).collect();
         self.fuuro_overview[actor_rel].push(full_set);
+        self.fuuro_from[actor_rel].push(Some(target));
+        self.remove_called_from_kawa_display(target, pai);
         self.intermediate_kan.push(pai);
         self.pad_kawa_for_pon_or_daiminkan(actor, target);
         self.kans_on_board += 1;
@@ -397,11 +420,17 @@ impl PlayerState {
 
     fn kakan(&mut self, actor: u8, pai: Tile) -> Result<()> {
         let actor_rel = self.rel(actor);
-        for fuuro in &mut self.fuuro_overview[actor_rel] {
+        self.hand_counts[actor_rel] = self.hand_counts[actor_rel].saturating_sub(1);
+        let mut kakan_idx = None;
+        for (i, fuuro) in self.fuuro_overview[actor_rel].iter_mut().enumerate() {
             if fuuro[0] == pai {
                 fuuro.push(pai);
+                kakan_idx = Some(i);
                 break;
             }
+        }
+        if let Some(i) = kakan_idx {
+            self.fuuro_from[actor_rel][i] = None;
         }
         self.intermediate_kan.push(pai);
         self.kans_on_board += 1;
@@ -441,6 +470,7 @@ impl PlayerState {
 
     fn ankan(&mut self, actor: u8, consumed: [Tile; 4]) -> Result<()> {
         let actor_rel = self.rel(actor);
+        self.hand_counts[actor_rel] = self.hand_counts[actor_rel].saturating_sub(4);
         let tile = consumed[0];
         self.ankan_overview[actor_rel].push(tile);
         self.intermediate_kan.push(tile);

@@ -84,7 +84,13 @@ pub struct PlayerState {
     /// 本地规则：牌山 84 张（无死牌墙），理论最大摸牌数约 21 张/人，且
     /// 每杠额外补 1 张（最多 4 杠），故牌河上限取 32 以容纳极端情况。
     pub(super) kawa_overview: [ArrayVec<[Tile; 32]>; 4],
+    /// GUI 显示的牌河：被副露取走的舍牌会从这里删掉（不影响 obs 用的 overview）。
+    pub(super) kawa_display: [ArrayVec<[Tile; 32]>; 4],
+    /// 四家当前手牌张数（按相对座位索引），仅用于 GUI 显示暗牌占位。
+    pub(super) hand_counts: [u8; 4],
     pub(super) fuuro_overview: [ArrayVec<[ArrayVec<[Tile; 4]>; 4]>; 4],
+    /// 每组副露的来源玩家（绝对座位号），加杠后置为 None。
+    pub(super) fuuro_from: [ArrayVec<[Option<u8>; 4]>; 4],
     /// In this field all `Tile` are deaka'd.
     pub(super) ankan_overview: [ArrayVec<[Tile; 4]>; 4],
 
@@ -271,7 +277,7 @@ impl PlayerState {
         d.set_item("tehai", tehai)?;
 
         let kawa: Vec<Vec<String>> = self
-            .kawa_overview
+            .kawa_display
             .iter()
             .map(|k| k.iter().map(|t| t.to_string()).collect())
             .collect();
@@ -288,7 +294,16 @@ impl PlayerState {
             .collect();
         d.set_item("fuuro", fuuro)?;
 
+        let fuuro_from: Vec<Vec<Option<u8>>> = self
+            .fuuro_from
+            .iter()
+            .map(|m| m.iter().copied().collect())
+            .collect();
+        d.set_item("fuuro_from", fuuro_from)?;
+
         d.set_item("scores", self.scores)?;
+        let hand_counts: Vec<u32> = self.hand_counts.iter().map(|&c| c as u32).collect();
+        d.set_item("hand_counts", hand_counts)?;
         d.set_item("last_self_tsumo", self.last_self_tsumo.map(|t| t.to_string()))?;
         d.set_item("last_kawa_tile", self.last_kawa_tile.map(|t| t.to_string()))?;
         d.set_item("kyoku", self.kyoku + 1)?;

@@ -157,7 +157,7 @@ def main():
     print(f'  非弃牌 {d["calls"]} 次：与 v2 不同 {d["call_diff"]} 次')
     if d['worse']:
         print('\n  进张损失最大的几手:')
-        for diff, path, c, a, lab, sa, ua, sl, ul in sorted(d['worse'], reverse=True)[:5]:
+        for diff, path, c, a, lab, sa, ua, sl, ul in sorted(d['worse'], key=lambda x: x[0], reverse=True)[:5]:
             print(f'    {os.path.basename(path)}: 你打 {TILE_NAMES[a]} (向听{sa},进张{ua}) '
                   f'vs v2 打 {TILE_NAMES[lab]} (向听{sl},进张{ul}) 差 {diff}')
             print(f'      手牌: {hand_str(c)}')

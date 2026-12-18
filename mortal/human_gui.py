@@ -14,12 +14,69 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import tkinter as tk
 
+try:
+    from PIL import Image, ImageTk
+except ImportError:
+    Image = None
+    ImageTk = None
+
 IMAGE_DIR = os.path.join(
     os.path.dirname(os.path.abspath(__file__)), '..', 'log-viewer', 'files', 'images'
 )
 POSE_UPRIGHT = 1
 POSE_LAID = 3
-TILE_ZOOM = 2
+# 牌图标缩放倍数（原始贴图 33x59）；所有区域的牌统一为手牌大小
+TILE_SCALE = 2.3
+# 自己的手牌放大显示，方便操作
+HAND_TILE_SCALE = 2.3
+# 中央显示的最近打出的牌
+CENTER_TILE_SCALE = 2.3
+# 每家牌河按该玩家自己的视角旋转（与 log-viewer 的 CSS 旋转一致）：
+# 下家(自己) 0°，右家 270°顺时针 = 90°逆时针，上家 180°，左家 90°顺时针 = 270°逆时针。
+# 这里给 PIL 用的角度是逆时针。
+SEAT_ROTATION = {'bottom': 0, 'right': 90, 'top': 180, 'left': 270}
+# 牌河按该玩家自身视角固定为 3 排，每排 7 张；另外预留第 4 排给超过 21 张的
+# 情况（空着时透明，始终占位，保证牌的起始位置和已有牌位置不会移动）。
+# 左右两家牌横着放，相当于牌河整体转了 90°，在屏幕上就是 3 列、每列 7 张。
+RIVER_ROWS = 3
+RIVER_GRID_ROWS = RIVER_ROWS + 1
+RIVER_COLUMNS = 7
+
+
+def meld_grid_cell(pos, col, n_cells):
+    """把某家副露条（其自身视角的从左到右第 col 格）映射到屏幕 (row, col)。
+
+    副露条按该玩家视角排成一行，所以左右两家在屏幕上就是竖着的一列。
+    """
+    if pos == 'bottom':      # local right=+x
+        return 0, col
+    if pos == 'top':         # local right=-x
+        return 0, n_cells - 1 - col
+    if pos == 'right':       # local right=-y
+        return n_cells - 1 - col, 0
+    if pos == 'left':        # local right=+y
+        return col, 0
+    raise ValueError(f'unknown position: {pos}')
+
+
+def river_grid_cell(pos, idx, n_tiles, cols=RIVER_COLUMNS, min_rows=RIVER_GRID_ROWS):
+    """把某家第 idx 张舍牌映射到屏幕上的 (row, col)。
+
+    排列顺序按该玩家自己的视角：先沿其 local right 从左到右排，每排 7 张，
+    再沿其 local down 换行；预留的 3+1 排保证起始位置固定、已有牌不移动。
+    屏幕坐标系是 x 向右、y 向下。
+    """
+    r, c = divmod(idx, cols)
+    n_rows = max(min_rows, (n_tiles + cols - 1) // cols)
+    if pos == 'bottom':      # local right=+x, local down=+y
+        return r, c
+    if pos == 'top':         # local right=-x, local down=-y
+        return n_rows - 1 - r, cols - 1 - c
+    if pos == 'right':       # local right=-y, local down=+x
+        return cols - 1 - c, r
+    if pos == 'left':        # local right=+y, local down=-x
+        return c, n_rows - 1 - r
+    raise ValueError(f'unknown position: {pos}')
 
 HONOR_IMG = {
     'E': 'ji_e', 'S': 'ji_s', 'W': 'ji_w', 'N': 'ji_n',
@@ -30,15 +87,11 @@ KIND_STR = {'E': '东', 'S': '南', 'W': '西', 'N': '北', 'P': '中', 'F': '�
 
 ACTIONS = [
     ('pon', '碰'), ('daiminkan', '大明杠'), ('kakan', '加杠'), ('ankan', '暗杠'),
-    ('chi_l', '吃左'), ('chi_m', '吃中'), ('chi_h', '吃右'),
-    ('riichi', '立直'), ('tsumo', '自摸'), ('ron', '荣和'),
-    ('ryukyoku', '流局'), ('pass', '过'),
+    ('tsumo', '自摸'), ('ron', '荣和'), ('pass', '过'),
 ]
 CAN_ACTION = {
     'pon': 'can_pon', 'daiminkan': 'can_daiminkan', 'kakan': 'can_kakan',
-    'ankan': 'can_ankan', 'chi_l': 'can_chi_low', 'chi_m': 'can_chi_mid',
-    'chi_h': 'can_chi_high', 'riichi': 'can_riichi', 'tsumo': 'can_tsumo_agari',
-    'ron': 'can_ron_agari', 'ryukyoku': 'can_ryukyoku',
+    'ankan': 'can_ankan', 'tsumo': 'can_tsumo_agari', 'ron': 'can_ron_agari',
 }
 
 
@@ -52,19 +105,74 @@ class TileImages:
     def __init__(self, root):
         self.root = root
         self._cache = {}
+        self._blanks = {}
 
-    def get(self, tile, pose=POSE_UPRIGHT):
-        key = (tile, pose)
+    def blank(self, width, height):
+        key = (width, height)
+        if key not in self._blanks:
+            self._blanks[key] = tk.PhotoImage(
+                master=self.root, width=width, height=height
+            )
+        return self._blanks[key]
+
+    def _load(self, path, rotation, scale, fallback_path=None):
+        if not os.path.exists(path):
+            return None
+        if Image is not None:
+            with Image.open(path) as src:
+                im = src.convert('RGBA')
+            if scale != 1:
+                # 原贴图只有 33x59，用 LANCZOS 放大笔画更平滑清晰；
+                # 90 度倍数的旋转仍用精确像素旋转，不引入额外模糊。
+                im = im.resize(
+                    (
+                        max(1, round(im.width * scale)),
+                        max(1, round(im.height * scale)),
+                    ),
+                    Image.LANCZOS,
+                )
+            if rotation:
+                im = im.rotate(rotation, resample=Image.NEAREST, expand=True)
+            return ImageTk.PhotoImage(im, master=self.root)
+        use_path = path
+        if rotation and fallback_path and os.path.exists(fallback_path):
+            use_path = fallback_path
+        img = tk.PhotoImage(file=use_path, master=self.root)
+        zoom = max(1, round(scale))
+        if zoom > 1:
+            img = img.zoom(zoom, zoom)
+        return img
+
+    def get(self, tile, pose=POSE_UPRIGHT, rotation=0, scale=None):
+        rotation %= 360
+        scale = TILE_SCALE if scale is None else scale
+        key = (tile, pose, rotation, round(scale, 4))
         if key not in self._cache:
             name = tile_img_name(tile)
             path = os.path.join(IMAGE_DIR, f"p_{name}_{pose}.gif")
-            if os.path.exists(path):
-                img = tk.PhotoImage(file=path)
-                if TILE_ZOOM > 1:
-                    img = img.zoom(TILE_ZOOM, TILE_ZOOM)
-                self._cache[key] = img
-            else:
-                self._cache[key] = None
+            fallback_path = None
+            if rotation:
+                # 没有 PIL 时回退到预渲染的旋转贴图（3=右, 5=上, 4=左）
+                fallback = {90: 3, 180: 5, 270: 4}
+                fallback_path = os.path.join(
+                    IMAGE_DIR, f"p_{name}_{fallback.get(rotation, pose)}.gif"
+                )
+            self._cache[key] = self._load(path, rotation, scale, fallback_path)
+        return self._cache[key]
+
+    def get_back(self, rotation=0, scale=None):
+        rotation %= 360
+        scale = TILE_SCALE if scale is None else scale
+        key = ('__back__', rotation, round(scale, 4))
+        if key not in self._cache:
+            path = os.path.join(IMAGE_DIR, 'p_bk_1.gif')
+            fallback_path = None
+            if rotation:
+                fallback = {90: 3, 180: 5, 270: 4}
+                fallback_path = os.path.join(
+                    IMAGE_DIR, f"p_bk_{fallback.get(rotation, 1)}.gif"
+                )
+            self._cache[key] = self._load(path, rotation, scale, fallback_path)
         return self._cache[key]
 
 
@@ -105,46 +213,83 @@ class HumanGuiApp:
         root.protocol('WM_DELETE_WINDOW', self.on_close)
 
         self.top_info = tk.Label(root, text='', font=('TkDefaultFont', 12, 'bold'))
-        self.top_info.pack()
 
         self.board = tk.Frame(root)
         self.board.pack(fill=tk.BOTH, expand=True)
-        self.board.grid_rowconfigure(0, weight=1)
-        self.board.grid_rowconfigure(1, weight=5)
-        self.board.grid_rowconfigure(2, weight=1)
-        self.board.grid_rowconfigure(3, weight=0)
+        self.board.grid_rowconfigure(0, weight=0)  # 上家暗手牌
+        self.board.grid_rowconfigure(1, weight=1)  # 牌桌 + 左右暗手牌
+        self.board.grid_rowconfigure(2, weight=0)  # 底部操作区
         self.board.grid_columnconfigure(0, weight=1)
+        self.board.grid_columnconfigure(1, weight=0)
         self.board.grid_columnconfigure(2, weight=1)
 
-        # top opponent (seat 2)
-        self.top_frame = self._player_frame(self.board, 'top', 0)
-        self.board.grid_columnconfigure(1, weight=3)
-        # middle: left opponent (seat 3) | center info | right opponent (seat 1)
-        self.left_frame = self._player_frame(self.board, 'left', 1)
-        self.center = self._center_frame(self.board)
-        self.right_frame = self._player_frame(self.board, 'right', 2)
-        # bottom: local player's river (seat 0)
-        self.bottom_frame = self._player_frame(self.board, 'bottom', 3)
-        # bottom center: your hand + action buttons
+        # 中央牌桌：四家牌河紧贴中央正方形，四个起始点对齐正方形四个顶点
+        ref_img = self.images.get('1m', POSE_UPRIGHT, 0)
+        self.tile_w, self.tile_h = ref_img.width(), ref_img.height()
+        self.center_side = RIVER_COLUMNS * self.tile_w
+        self.table = tk.Frame(self.board)
+        self.table.grid(row=1, column=1)
+
+        # 其他三家暗手牌占位 + 各自副露区域放在同一行
+        self.top_area = tk.Frame(self.board)
+        self.top_area.grid(row=0, column=0, columnspan=3, pady=(4, 0))
+        self.top_hand = tk.Frame(self.top_area)
+        self.top_hand.grid(row=0, column=0)
+
+        self.left_side = tk.Frame(self.board)
+        self.right_side = tk.Frame(self.board)
+        self.left_side.grid(row=1, column=0, sticky='w', padx=8)
+        self.right_side.grid(row=1, column=2, sticky='e', padx=8)
+        self.left_col = tk.Frame(self.left_side)
+        self.right_col = tk.Frame(self.right_side)
+        self.left_hand = tk.Frame(self.left_col)
+        self.right_hand = tk.Frame(self.right_col)
+
+        self.top_frame = self._player_frame(self.table, 'top', 0, info_parent=self.board)
+        self.left_frame = self._player_frame(self.table, 'left', 1, info_parent=self.left_side)
+        self.center = self._center_frame(self.table)
+        self.right_frame = self._player_frame(self.table, 'right', 2, info_parent=self.right_side)
+        self.bottom_frame = self._player_frame(self.table, 'bottom', 3, info_parent=self.board)
         self.action = self._action_frame(self.board)
 
-        # 4 corners hold each player's melds (副露), on their right-hand side
-        self.corner_of_seat = {0: 'br', 1: 'tr', 2: 'tl', 3: 'bl'}
+        # 左右两家的信息靠各自外侧，下面显示各自的暗手牌
+        self.left_frame['info'].pack(anchor='w')
+        self.left_col.pack(anchor='w')
+        self.right_frame['info'].pack(anchor='e')
+        self.right_col.pack(anchor='e')
+        # 上下两家的姓名移到画面角落，腾出中间区域
+        self.top_frame['info'].grid(row=0, column=0, sticky='w', padx=8)
+        self.bottom_frame['info'].grid(row=2, column=2, sticky='e', padx=8)
+        self.left_hand.grid(row=1, column=0)
+        self.right_hand.grid(row=0, column=0)
+
+        # 副露区域与各自手牌对齐同一行（按各自视角放在手牌左侧）
+        self.corner_of_seat = {0: 'bl', 1: 'br', 2: 'tr', 3: 'tl'}
         self.corners = {}
-        for key, (r, c) in {'tl': (0, 0), 'tr': (0, 2), 'bl': (2, 0), 'br': (2, 2)}.items():
-            corner = self._corner_frame(self.board)
-            corner['frame'].grid(row=r, column=c, sticky='nsew')
+        for key in ('tl', 'tr', 'bl', 'br'):
+            if key == self.corner_of_seat[0]:          # 下家：手牌左边
+                corner = self._corner_frame(self.action['play_row'])
+                corner['frame'].grid(row=0, column=0, padx=(0, 10), sticky='s')
+            elif key == self.corner_of_seat[2]:        # 上家：手牌右边（其视角左侧）
+                corner = self._corner_frame(self.top_area)
+                corner['frame'].grid(row=0, column=1, padx=(10, 0))
+            elif key == self.corner_of_seat[3]:        # 左家：手牌上方（其视角左侧）
+                corner = self._corner_frame(self.left_col)
+                corner['frame'].grid(row=0, column=0, pady=(0, 4))
+            else:                                      # 右家：手牌下方（其视角左侧）
+                corner = self._corner_frame(self.right_col)
+                corner['frame'].grid(row=1, column=0, pady=(4, 0))
             self.corners[key] = corner
 
-        self.top_frame['frame'].grid(row=0, column=1, sticky='nsew')
-        self.left_frame['frame'].grid(row=1, column=0, sticky='nsew')
-        self.center['frame'].grid(row=1, column=1, sticky='nsew')
-        self.right_frame['frame'].grid(row=1, column=2, sticky='nsew')
-        self.bottom_frame['frame'].grid(row=2, column=1, sticky='nsew')
-        self.action['frame'].grid(row=3, column=0, columnspan=3, sticky='s')
+        # 四家牌河分别紧贴中央正方形的四条边，起始点落在四个顶点
+        self.top_frame['frame'].grid(row=0, column=1, sticky='se')
+        self.left_frame['frame'].grid(row=1, column=0, sticky='ne')
+        self.center['frame'].grid(row=1, column=1)
+        self.right_frame['frame'].grid(row=1, column=2, sticky='sw')
+        self.bottom_frame['frame'].grid(row=2, column=1, sticky='nw')
+        self.action['frame'].grid(row=2, column=0, columnspan=3, sticky='s')
 
         self.result_label = tk.Label(root, text='', font=('TkDefaultFont', 11, 'bold'))
-        self.result_label.pack()
 
         self.waiting_action = False
         self.root.after(30, self.poll)
@@ -152,48 +297,89 @@ class HumanGuiApp:
 
     # ---------- widget construction ----------
 
-    def _player_frame(self, parent, position, _idx):
-        f = tk.Frame(parent, bd=1, relief=tk.RIDGE, padx=4, pady=4)
-        name = tk.Label(f, text='', font=('TkDefaultFont', 10, 'bold'))
-        name.pack()
-        score = tk.Label(f, text='')
-        score.pack()
+    def _river_border(self, river, position):
+        """给该家 3x7 可见牌河区域画一圈 2px 边界（不参与布局）。"""
+        tw, th = self.tile_w, self.tile_h
+        if position == 'top':
+            x0, y0, x1, y1 = 0, th, RIVER_COLUMNS * tw, RIVER_GRID_ROWS * th
+        elif position == 'bottom':
+            x0, y0, x1, y1 = 0, 0, RIVER_COLUMNS * tw, RIVER_ROWS * th
+        elif position == 'left':
+            x0, y0, x1, y1 = th, 0, RIVER_GRID_ROWS * th, RIVER_COLUMNS * tw
+        else:  # right
+            x0, y0, x1, y1 = 0, 0, RIVER_ROWS * th, RIVER_COLUMNS * tw
+        t = 2
+        color = '#606060'
+        strips = [
+            tk.Frame(river, bg=color),
+            tk.Frame(river, bg=color),
+            tk.Frame(river, bg=color),
+            tk.Frame(river, bg=color),
+        ]
+        strips[0].place(x=x0, y=y0, width=x1 - x0, height=t)
+        strips[1].place(x=x0, y=y1 - t, width=x1 - x0, height=t)
+        strips[2].place(x=x0, y=y0, width=t, height=y1 - y0)
+        strips[3].place(x=x1 - t, y=y0, width=t, height=y1 - y0)
+        return strips
+
+    def _player_frame(self, parent, position, _idx, info_parent=None):
+        f = tk.Frame(parent, bd=0, highlightthickness=0)
+        side = position in ('left', 'right')
+        info = tk.Frame(info_parent if info_parent is not None else f)
+        if side:
+            name = tk.Label(info, text='', font=('TkDefaultFont', 8, 'bold'))
+            name.pack(side=tk.LEFT, padx=2)
+        else:
+            name = tk.Label(info, text='', font=('TkDefaultFont', 10, 'bold'))
+            name.pack(side=tk.LEFT, padx=4)
         river = tk.Frame(f)
+        # 姓名信息都放在外侧独立位置，wrapper 只含牌河，保证牌河边缘对齐
         river.pack()
-        return {'frame': f, 'name': name, 'score': score, 'river_frame': river}
+        border = self._river_border(river, position)
+        return {'frame': f, 'info': info, 'name': name,
+                'river_frame': river, 'river_border': border}
 
     def _corner_frame(self, parent):
-        f = tk.Frame(parent, bd=1, relief=tk.RIDGE, padx=4, pady=4)
-        label = tk.Label(f, text='', font=('TkDefaultFont', 9))
-        label.pack(anchor='w')
+        f = tk.Frame(parent, bd=2, relief=tk.RIDGE, padx=4, pady=4)
         melds = tk.Frame(f)
         melds.pack(anchor='w')
-        return {'frame': f, 'label': label, 'melds': melds}
+        return {'frame': f, 'melds': melds}
 
     def _center_frame(self, parent):
-        f = tk.Frame(parent, padx=6, pady=6)
-        status = tk.Label(f, text='', justify=tk.LEFT, font=('TkDefaultFont', 11))
-        status.pack()
-        ld = tk.Frame(f)
-        ld.pack(pady=4)
-        tk.Label(ld, text='最近打出:', font=('TkDefaultFont', 10, 'bold')).pack(side=tk.LEFT)
-        last_tile = tk.Label(ld)
-        last_tile.pack(side=tk.LEFT)
-        return {'frame': f, 'status': status, 'last_discard': last_tile}
+        # 中央正方形只保留尺寸，用于定位四家牌河的起始点；平时不显示任何内容
+        f = tk.Frame(parent, width=self.center_side, height=self.center_side,
+                     bd=0, highlightthickness=0)
+        f.grid_propagate(False)
+        f.pack_propagate(False)
+        s = self.center_side
+        t = 2
+        color = '#606060'
+        for x, y, w, h in (
+            (0, 0, s, t), (0, s - t, s, t),
+            (0, 0, t, s), (s - t, 0, t, s),
+        ):
+            tk.Frame(f, bg=color).place(x=x, y=y, width=w, height=h)
+        last_tile = tk.Label(f, bd=0, highlightthickness=0)
+        last_tile.place(relx=0.5, rely=0.5, anchor='center')
+        return {'frame': f, 'last_discard': last_tile}
 
     def _action_frame(self, parent):
-        f = tk.Frame(parent, padx=6, pady=6)
-        hand = tk.Frame(f, bd=2, relief=tk.SOLID, padx=6, pady=6)
-        hand.pack(pady=4)
+        f = tk.Frame(parent, padx=6, pady=0)
+        play_row = tk.Frame(f)
+        play_row.pack()
+        hand = tk.Frame(play_row, bd=2, relief=tk.SOLID, padx=6, pady=4)
+        hand.grid(row=0, column=1)
         btns = tk.Frame(f)
         btns.pack()
         buttons = {}
         for action, text in ACTIONS:
-            b = tk.Button(btns, text=text, state=tk.DISABLED,
+            b = tk.Button(btns, text=text, state=tk.DISABLED, padx=14, pady=2,
+                          font=('TkDefaultFont', 13, 'bold'),
                           command=lambda a=action: self.on_button(a))
-            b.grid(row=len(buttons) // 5, column=len(buttons) % 5, padx=2, pady=2)
+            b.grid(row=0, column=len(buttons), padx=4, pady=2)
             buttons[action] = b
-        return {'frame': f, 'hand_frame': hand, 'hand': [], 'buttons': buttons}
+        return {'frame': f, 'play_row': play_row, 'hand_frame': hand,
+                'hand': [], 'buttons': buttons}
 
     # ---------- event handling ----------
 
@@ -232,6 +418,7 @@ class HumanGuiApp:
                     pass
                 if isinstance(scores, Exception):
                     self.result_label.config(text=f'游戏出错: {scores}')
+                    self.result_label.pack()
                 elif scores is not None:
                     self.show_result(scores)
                     self._disable_all()
@@ -245,16 +432,20 @@ class HumanGuiApp:
         self.action['hand'] = []
         for pos in ('top', 'left', 'right', 'bottom'):
             frame = getattr(self, pos + '_frame')
+            border = frame['river_border']
             for child in frame['river_frame'].winfo_children():
+                if child not in border:
+                    child.destroy()
+        for hand_f in (self.top_hand, self.left_hand, self.right_hand):
+            for child in hand_f.winfo_children():
                 child.destroy()
         for corner in self.corners.values():
-            corner['label'].config(text='')
             for child in corner['melds'].winfo_children():
                 child.destroy()
         for b in self.action['buttons'].values():
             b.config(state=tk.DISABLED)
-        self.center['last_discard'].config(image=None)
-        self.center['status'].config(text='')
+        self.center['last_discard'].config(image='')
+        self.center['last_discard'].image = None
         self.waiting_action = False
         self.state = None
 
@@ -314,73 +505,117 @@ class HumanGuiApp:
             'top': (player_id + 2) % 4,
             'left': (player_id + 3) % 4,
         }
-        pose_map = {'bottom': POSE_UPRIGHT, 'top': POSE_UPRIGHT,
-                    'right': POSE_UPRIGHT, 'left': POSE_UPRIGHT}
-
         names = ['你', 'Mortal', 'Mortal', 'Mortal']
         for pos, seat in seats.items():
             frame = getattr(self, pos + '_frame')
-            frame['name'].config(text=f"{names[seat]} (座{seat})")
-            frame['score'].config(text=f"{state['scores'][seat]}")
+            frame['name'].config(text=names[seat])
             kawa = state['kawa'][seat]
-            pose = pose_map[pos]
+            rotation = SEAT_ROTATION[pos]
             river_f = frame['river_frame']
+            border = frame['river_border']
             for child in river_f.winfo_children():
-                child.destroy()
+                if child not in border:
+                    child.destroy()
             n_tiles = len(kawa)
-            for idx in range(n_tiles):
-                tile = kawa[idx]
-                img = self.images.get(tile, pose)
-                lab = tk.Label(river_f)
+            n_rows = max(RIVER_GRID_ROWS,
+                         (n_tiles + RIVER_COLUMNS - 1) // RIVER_COLUMNS)
+            # 固定预留整块 4x7 区域（空位用透明占位图），起始位置固定不随张数移动
+            ref_img = self.images.get('1m', POSE_UPRIGHT, rotation)
+            blank = self.images.blank(ref_img.width(), ref_img.height())
+            for idx in range(n_rows * RIVER_COLUMNS):
+                if idx < n_tiles:
+                    # 各家的舍牌按各自的视角旋转：上下两家竖牌，左右两家横牌
+                    img = self.images.get(kawa[idx], POSE_UPRIGHT, rotation)
+                else:
+                    img = blank
+                lab = tk.Label(river_f, bd=0, highlightthickness=0, padx=0, pady=0)
                 lab.config(image=img)
                 lab.image = img
-                # 四家牌河统一:从左到右,每行 7 张,新行排下面
-                lab.grid(row=idx // 7, column=idx % 7)
+                # 按该玩家自己的视角从左到右、从上到下排列
+                row, col = river_grid_cell(pos, idx, n_tiles)
+                lab.grid(row=row, column=col)
+            for b in border:
+                b.lift()
 
-        # 副露:每家显示在其右手边的角落
+        # 其他三家暗手牌：只按手牌数量显示牌背占位
+        hand_counts = state.get('hand_counts')
+        for pos, hand_f in (('top', self.top_hand), ('left', self.left_hand),
+                            ('right', self.right_hand)):
+            seat = seats[pos]
+            for child in hand_f.winfo_children():
+                child.destroy()
+            if hand_counts is not None:
+                count = int(hand_counts[seat])
+            else:
+                count = max(0, 13 - 3 * len(state['fuuro'][seat]))
+            rotation = SEAT_ROTATION[pos]
+            back = self.images.get_back(rotation, scale=TILE_SCALE)
+            for i in range(count):
+                lab = tk.Label(hand_f, bd=0, highlightthickness=0, padx=0, pady=0)
+                lab.config(image=back)
+                lab.image = back
+                if pos == 'top':
+                    lab.grid(row=0, column=i)
+                else:
+                    lab.grid(row=i, column=0)
+
+        # 副露:每家显示在其右手边的角落，牌的方向和排列都按各家自己的视角
+        pos_of_seat = {seat: pos for pos, seat in seats.items()}
+        fuuro_from = state.get('fuuro_from', [[] for _ in range(4)])
         for seat in range(4):
-            corner = self.corners[self.corner_of_seat[seat]]
-            corner['label'].config(text=f'{names[seat]} (座{seat}) 副露')
+            pos = pos_of_seat[seat]
+            rotation = SEAT_ROTATION[pos]
+            corner_key = self.corner_of_seat[seat]
+            corner = self.corners[corner_key]
             melds_f = corner['melds']
+            # 副露从该玩家视角的左下角开始，向该视角的右方排
+            melds_f.pack_configure(anchor='w' if corner_key in ('tl', 'bl') else 'e')
             for child in melds_f.winfo_children():
                 child.destroy()
-            for mi, mel in enumerate(state['fuuro'][seat]):
-                for t in mel:
-                    img = self.images.get(t)
-                    lab = tk.Label(melds_f)
-                    lab.config(image=img)
-                    lab.image = img
-                    lab.pack(side=tk.LEFT)
-                if mi < len(state['fuuro'][seat]) - 1:
-                    tk.Label(melds_f, text=' ').pack(side=tk.LEFT)
+            # 先按该玩家自身视角从左到右生成副露条目（None 表示两组副露之间的间隔）
+            cells = []
+            melds = state['fuuro'][seat]
+            for mi, mel in enumerate(melds):
+                from_actor = fuuro_from[seat][mi] if mi < len(fuuro_from[seat]) else None
+                laid_pos = None
+                # 只有大明杠用横置的牌标出放杠方；碰、加杠所有牌都正放
+                if from_actor is not None and len(mel) == 4:
+                    direction = (from_actor - seat) % 4
+                    laid_pos = {1: 3, 2: 1, 3: 0}.get(direction)
+                for ti, t in enumerate(mel):
+                    pose = POSE_LAID if ti == laid_pos else POSE_UPRIGHT
+                    cells.append((t, pose))
+                if mi < len(melds) - 1:
+                    cells.append(None)
+            n_cells = len(cells)
+            for cursor, cell in enumerate(cells):
+                row, col = meld_grid_cell(pos, cursor, n_cells)
+                if cell is None:
+                    tk.Label(melds_f, text=' ').grid(row=row, column=col)
+                    continue
+                t, pose = cell
+                img = self.images.get(t, pose, rotation)
+                lab = tk.Label(melds_f)
+                lab.config(image=img)
+                lab.image = img
+                lab.grid(row=row, column=col)
 
         center = self.center
-        riichi = ''.join('立' if state['riichi_declared'][s] else '-' for s in range(4))
         cans = state['cans']
-        if not cans.get('can_discard', False):
-            hint = '轮到决策:'
-            for action, key in CAN_ACTION.items():
-                if cans.get(key):
-                    hint += f' {dict(ACTIONS)[action]}'
-            hint += ' 过' if (cans.get('can_chi_low') or cans.get('can_chi_mid')
-                              or cans.get('can_chi_high') or cans.get('can_pon')
-                              or cans.get('can_daiminkan') or cans.get('can_ron_agari')) else ''
-            hint += '(不能打牌,请点按钮)'
-        else:
-            hint = '双击手牌弃牌'
-        status = (f"{BAKAZE_STR[state['bakaze']]} {state['kyoku']}局 "
-                  f"{state['honba']}本场 供托{state['kyotaku']} 余牌{state['tiles_left']} "
-                  f"向听{state['shanten']} 自摸:{state['last_self_tsumo'] or '-'} "
-                  f"立直:{riichi}\n{hint}")
-        center['status'].config(text=status)
-
+        # 只有针对他家打出的牌做决定（碰/大明杠/吃/荣和）时才需要看最近打出的牌；
+        # 暗杠、加杠只看自己的手牌，不显示。
+        call_decision = any(cans.get(k) for k in (
+            'can_pon', 'can_daiminkan', 'can_chi_low', 'can_chi_mid', 'can_chi_high',
+            'can_ron_agari',
+        ))
         lt = state.get('last_kawa_tile')
-        if lt:
-            img = self.images.get(lt)
+        if call_decision and lt:
+            img = self.images.get(lt, scale=CENTER_TILE_SCALE)
             center['last_discard'].config(image=img)
             center['last_discard'].image = img
         else:
-            center['last_discard'].config(image=None)
+            center['last_discard'].config(image='')
+            center['last_discard'].image = None
 
         action = self.action
         tehai = state['tehai']
@@ -396,7 +631,7 @@ class HumanGuiApp:
         col = 0
         for tile in others:
             lab = tk.Label(hand_frame, cursor='hand2' if discardable else 'arrow')
-            img = self.images.get(tile)
+            img = self.images.get(tile, scale=HAND_TILE_SCALE)
             lab.config(image=img)
             lab.image = img
             lab.bind('<Double-Button-1>', lambda e, t=tile: self.on_tile_discard(t))
@@ -408,7 +643,7 @@ class HumanGuiApp:
             spacer.grid(row=0, column=col)
             col += 1
             lab = tk.Label(hand_frame, cursor='hand2' if discardable else 'arrow')
-            img = self.images.get(drawn)
+            img = self.images.get(drawn, scale=HAND_TILE_SCALE)
             lab.config(image=img)
             lab.image = img
             lab.bind('<Double-Button-1>', lambda e, t=drawn: self.on_tile_discard(drawn))
@@ -418,9 +653,8 @@ class HumanGuiApp:
         for action_key, key in CAN_ACTION.items():
             state_ = tk.NORMAL if cans.get(key) else tk.DISABLED
             action['buttons'][action_key].config(state=state_)
-        can_pass = (cans.get('can_chi_low') or cans.get('can_chi_mid')
-                    or cans.get('can_chi_high') or cans.get('can_pon')
-                    or cans.get('can_daiminkan') or cans.get('can_ron_agari'))
+        can_pass = (cans.get('can_pon') or cans.get('can_daiminkan')
+                    or cans.get('can_ron_agari'))
         action['buttons']['pass'].config(state=tk.NORMAL if can_pass else tk.DISABLED)
 
     def show_result(self, scores):
@@ -440,6 +674,7 @@ class HumanGuiApp:
         lines.append('(游戏已结束,可关闭窗口)')
         self.result_label.config(text='\n'.join(lines),
                                  font=('TkDefaultFont', 13, 'bold'), fg='#c00')
+        self.result_label.pack()
 
 
 def run_gui(engine, log_dir, seed_start, state_file):
@@ -457,7 +692,7 @@ def run_gui(engine, log_dir, seed_start, state_file):
 
     root = tk.Tk()
     app = HumanGuiApp(root, states_queue, result_queue, done_event, scores_queue)
-    root.geometry('1600x1400')
+    root.attributes('-fullscreen', True)
 
     all_scores = []
     running = {'flag': False}

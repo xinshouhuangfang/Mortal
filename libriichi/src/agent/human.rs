@@ -70,6 +70,12 @@ impl HumanAgent {
                 deltas: None,
                 ura_markers: None,
             },
+            "ron" if cans.can_ron_agari => Event::Hora {
+                actor,
+                target: cans.target_actor,
+                deltas: None,
+                ura_markers: None,
+            },
             "pon" if cans.can_pon => {
                 let pai = state.last_kawa_tile().context("no last kawa tile")?;
                 Event::Pon {
@@ -111,7 +117,7 @@ impl HumanAgent {
                     consumed: [tile; 4],
                 }
             }
-            "pass" | "none" if cans.can_pass() => Event::None,
+            "pass" | "none" if cans.can_pass() || cans.can_ron_agari => Event::None,
             _ => {
                 if cans.can_discard {
                     if let Some(tile) = Self::parse_discard_tile(input) {
@@ -179,11 +185,15 @@ impl Agent for HumanAgent {
             has_actions = true;
             eprintln!("  tsumo");
         }
+        if cans.can_ron_agari  { has_actions = true; eprintln!("  ron"); }
         if cans.can_pon        { has_actions = true; eprintln!("  pon"); }
         if cans.can_daiminkan  { has_actions = true; eprintln!("  daiminkan"); }
         if cans.can_kakan      { has_actions = true; eprintln!("  kakan"); }
         if cans.can_ankan      { has_actions = true; eprintln!("  ankan"); }
-        if cans.can_pass()     { has_actions = true; eprintln!("  pass / none"); }
+        if cans.can_pass() || cans.can_ron_agari {
+            has_actions = true;
+            eprintln!("  pass / none");
+        }
 
         if !has_actions {
             eprintln!("  (no actions available)");
