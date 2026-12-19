@@ -156,6 +156,17 @@ impl PlayerState {
 }
 
 impl PlayerState {
+    /// Counts of all seen tiles (own hand included), in tile-id order.
+    #[inline]
+    #[must_use]
+    pub const fn tiles_seen_snapshot(&self) -> [u8; 34] {
+        self.tiles_seen
+    }
+    #[inline]
+    #[must_use]
+    pub const fn tehai_len_div3_value(&self) -> u8 {
+        self.tehai_len_div3
+    }
     #[inline]
     #[must_use]
     pub const fn last_self_tsumo(&self) -> Option<Tile> {

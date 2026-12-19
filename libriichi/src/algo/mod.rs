@@ -11,7 +11,7 @@ use crate::py_helper::add_submodule;
 
 use pyo3::prelude::*;
 
-fn keep_score(counts: &[u8; 34], t: usize) -> i32 {
+pub(crate) fn keep_score(counts: &[u8; 34], t: usize) -> i32 {
     let c = counts[t] as i32;
     if t >= 27 {
         return c * 4;
@@ -98,6 +98,42 @@ fn best_discard(tehai: Vec<u8>, len_div3: u8, legal: Vec<bool>) -> PyResult<i32>
         }
     }
     Ok(best.map_or(-1, |(_, _, _, t)| t as i32))
+}
+
+/// Rust equivalent of `heuristic_v2.best_discard_v2`.
+pub fn best_discard_v2(
+    tiles: &[u8; 34],
+    len_div3: u8,
+    legal: &[bool; 34],
+    seen: &[u8; 34],
+) -> i32 {
+    let nd = len_div3.min(4);
+    let mut best: Option<(i8, i32, i32, usize)> = None;
+    for t in 0..34 {
+        if !legal[t] || tiles[t] == 0 {
+            continue;
+        }
+        let mut c2 = *tiles;
+        c2[t] -= 1;
+        let s = shanten::calc_all(&c2, nd);
+        let mut ukeire = 0i32;
+        for u in 0..34 {
+            let rem = 4i32 - seen[u] as i32;
+            if rem <= 0 {
+                continue;
+            }
+            let mut c3 = c2;
+            c3[u] += 1;
+            if shanten::calc_all(&c3, nd) < s {
+                ukeire += rem;
+            }
+        }
+        let key = (s, -ukeire, keep_score(tiles, t), t);
+        if best.map_or(true, |b| key < b) {
+            best = Some(key);
+        }
+    }
+    best.map_or(-1, |(_, _, _, t)| t as i32)
 }
 
 fn best_tenpai_waits(c3: &[u8; 34], nd: u8, seen: &[u8; 34]) -> i32 {

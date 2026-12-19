@@ -84,6 +84,21 @@ def _should_pon(counts, len_div3, obs, seen, legal):
     return s_pon < s_now
 
 
+class RustHeuristicV2Engine:
+    """Native Rust port of :class:`HeuristicV2Engine`.
+
+    The actual decisions are computed in libriichi without Python callbacks.
+    """
+    engine_type = 'heuristic-v2-rust'
+    is_oracle = False
+    version = 4
+    enable_quick_eval = False
+    enable_rule_based_agari_guard = False
+
+    def __init__(self, name='heuristic_v2'):
+        self.name = name
+
+
 class HeuristicV2Engine:
     engine_type = 'mortal'
     is_oracle = False

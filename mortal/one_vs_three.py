@@ -23,12 +23,12 @@ def main():
     log_dir = cfg['log_dir']
 
     from heuristic import HeuristicEngine
-    from heuristic_v2 import HeuristicV2Engine
+    from heuristic_v2 import HeuristicV2Engine, RustHeuristicV2Engine
     from heuristic_v3 import HeuristicV3Engine
 
     def make_engine(ecfg, default_name):
         etype = ecfg.get('type', 'model')
-        if etype in ('heuristic', 'heuristic_v2', 'heuristic_v3'):
+        if etype in ('heuristic', 'heuristic_v2', 'heuristic_v3', 'heuristic_v2_rust'):
             kwargs = dict(
                 name = ecfg.get('name', default_name),
                 use_calls = ecfg.get('use_calls', True),
@@ -38,6 +38,8 @@ def main():
                 return HeuristicV3Engine(**kwargs)
             if etype == 'heuristic_v2':
                 return HeuristicV2Engine(**kwargs)
+            if etype == 'heuristic_v2_rust':
+                return RustHeuristicV2Engine(name=kwargs['name'])
             return HeuristicEngine(**kwargs)
         state = torch.load(ecfg['state_file'], weights_only=True, map_location=torch.device('cpu'))
         c = state['config']

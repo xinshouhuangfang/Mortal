@@ -375,3 +375,29 @@ v2/模型）。若在桌面运行 v12，需要重新 `cargo build --release -p l
   - 自摸率 23.40%，均势 22.37%，差值 **+1.03pp [+0.74, +1.32]**；
   - 净分 **+0.188 [+0.137, +0.236]**。
 - 结论：保持 96×24 **iter8** 为发布模型；优化版训练脚本可用于后续实验。
+
+
+### 原生 Rust `heuristic_v2` agent（2026-12-19）
+
+- 新增 `libriichi/src/agent/heuristic_v2.rs`：`HeuristicV2BatchAgent`
+  直接从 `PlayerState` 计算切牌/碰/杠/自摸/过牌，不再经过 Python 回调或
+  完整观察特征编码。
+- `libriichi/src/algo/mod.rs` 新增 `best_discard_v2`（Rust 版 live ukeire +
+  `keep_score` tie-break）；`state/getter.rs` 暴露 `tiles_seen` 与
+  `tehai_len_div3` 只读快照。
+- `mortal/heuristic_v2.py` 新增 `RustHeuristicV2Engine`
+  （`engine_type = 'heuristic-v2-rust'`）；`py_agent.rs` 注册该 engine type；
+  `one_vs_three.py` 支持 `type = 'heuristic_v2_rust'`。
+- 等价性验证：
+  - 同 seed 全 v2 自对弈 200 seeds（800 局）去掉 meta 后事件序列逐局
+    **完全一致（0 mismatch）**；
+  - 训练/评测脚本换用 Rust v2 后，1000 seeds dev 评测结果与 Python v2 一致
+    （win 0.2350 / parity 0.2218 / net +0.2092）。
+- 速度提升：
+  - 纯 v2 自对弈 200 seeds/800 局：27.3s → **1.65s（16.5×）**；
+  - 训练中 v2 生成 6000 局（8 进程）：28–30s → **11.0s**；
+  - dev 评测 1000 seeds（8 进程）：21–22s → **9.4s**；
+  - 预计整轮从 ~2.8 分钟降至约 2 分钟。
+- 注意：`mortal/libriichi.so` 是生成产物（未入库），拉取代码后需
+  `cargo build --release -p libriichi --lib` 并复制 `target/release/libriichi.so`
+  到 `mortal/libriichi.so`。
