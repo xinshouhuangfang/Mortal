@@ -58,8 +58,9 @@ deep reinforcement learning. Code is licensed AGPL-3.0-or-later.
 - The shipped model, evaluation protocol, and a map of what has already been
   tried (including negative results) are in `HANDOFF.md` at the repo root.
   Read it before starting new training or evaluation work.
-- Shipped model: `mortal/mortal.pth` (DAgger r3). `mortal/heuristic_v2.py` is
-  still the strongest known policy; the model is about 0.2 points/game behind it.
+- Shipped model: `mortal/mortal.pth` (64×20 self-play PPO iter32). It now
+  significantly beats `mortal/heuristic_v2.py` on both net score and self-draw
+  rate (see `HANDOFF.md`).
 - Evaluation must use a fixed seed battery and cluster the bootstrap by seed;
   a single seed batch of a few thousand games is not enough to claim a gain.
 
