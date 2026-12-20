@@ -3,7 +3,7 @@
 这封文档用于**换机器 / 新开 opencode 会话**时快速接手。先读 `AGENTS.md`，
 再读这里；`mortal/MODEL.md` 里有规则、模型和评测的细节。
 
-最后更新：2026-12-20（96×24 自对弈 PPO big-batch iter6 发布，float16 双倍数据续训有效）
+最后更新：2026-12-20（big-batch iter6 + 秩反射对称 TTA 发布；40k seeds 显著提升）
 
 ---
 
@@ -13,7 +13,7 @@
 |---|---|
 | 已发布模型 | `mortal/mortal.pth` = **96×24 自对弈 PPO big-batch iter6**（Git LFS） |
 | 网络 | Mortal v4，**96 通道 × 24 残差块，约 2.91M 参数** |
-| 当前最强策略 | `mortal/mortal.pth`（96×24 big-batch iter6 + wait guard；净分和自摸率均显著胜 v2） |
+| 当前最强策略 | `mortal/mortal.pth`（96×24 big-batch iter6 + 秩反射对称 TTA + wait guard；净分和自摸率均显著胜 v2） |
 | 规则 | 单 kyoku、只能自摸、无荣和（抢杠除外）；详见 `MODEL.md` |
 | 评测 | 4000 seeds = 16000 局，按 seed 聚类 bootstrap |
 
@@ -34,6 +34,28 @@
 - **big-batch iter6 已替换 `mortal/mortal.pth`**；engine 的 wait guard 保持默认开启。
 - 说明：本轮之前还测试了 GAE iter42–56、T=2.5/lr=2e-5 refinement、唯一自对弈数据、
   wait-guard 权重蒸馏、通用 ukeire margin4 guard、model soup 等，均未稳定提升。
+
+### 秩反射对称 TTA（2026-12-20，当前发布推理增强）
+
+- 发现：本地规则无宝牌/赤宝/立直/吃，花色内秩反射
+  `1↔9, 2↔8, 3↔7, 4↔6, 5↔5` 保持顺子结构、`fan` 番型与买马命中集合
+  `{1,5,9}` 完全不变，是严格规则对称；但 96×24 `Conv1d` 沿固定牌序存在位置
+  偏差（仅做花色置换 TTA 时 20k seeds 净分 +0.013 不显著）。
+- 做法：`MortalEngine` greedy v4 推理对原局面与秩反射局面各前向一次，将反射
+  动作概率逆置换后平均再 argmax，最后套 wait guard（`_react_batch_reflection`）；
+  推理成本约 2×。训练采样 `SamplingEngine` 覆盖 `react_batch`，不受影响。
+- 验证（全新电池 HH=`6010000`/`0x1A1A`、II=`6110000`/`0x2B2B`，各 20,000 seeds，
+  合计 **40,000 seeds = 160,000 局**，按 seed 聚类 bootstrap）：
+  - 无 TTA：自摸率 24.18%、均势 22.39%、净分 +0.2835；
+  - 有 TTA：自摸率 **24.43% [24.25–24.61]**、均势 22.40%、净分
+    **+0.3206 [+0.2926, +0.3493]**；
+  - 同 seed 配对 TTA − 无 TTA：净分 **+0.0371 [+0.0117, +0.0625]**，
+    自摸率 **+0.25pp [+0.09, +0.41]**，均显著。
+  - 单批 seed 94000（双方均默认 TTA）：vs v2 自摸率 24.5%、净分 +0.269；
+    vs baseline 自摸率 27.8%、净分 +1.241。
+- 其他 TTA/集成结果：花色 6 置换 TTA 20k 净分 +0.013（不显著）；
+  全局/独立花色反射 8 置换在 4k 上约 +0.13（相对 2 置换成对差异小且成本 4×）；
+  多模型概率 ensemble（b6+iter35+refine8）20k seeds 净分 −0.0095，已放弃。
 ---
 
 ## 2. 评测协议（重要）
@@ -544,3 +566,20 @@ v2/模型）。若在桌面运行 v12，需要重新 `cargo build --release -p l
     上 soup_g2 vs iter35 +0.0015 [−0.028,+0.031]，无提升。
 - 结论：**big-batch iter6（96×24，float16 双倍数据）+ MortalEngine wait guard
   保持为最优发布版本**；其余自动搜索均未通过新鲜大电池复核。
+
+### 对称 TTA 期间的后续自动实验与负结果（2026-12-20）
+
+- **bigger batch**（iter35 出发，16k self + 16k v2 ≈ 1.32M 状态/轮，8 轮）：
+  4k seeds 初筛所有 iter 相对 b6 看似 +0.02~+0.06，但全新 20k 电池 EF
+  `5610000`/`0xDEDE` 上 iter4 相对 b6 净分 **−0.0367 [−0.0693, −0.0026]**、
+  iter3 **−0.0415 [−0.0754, −0.0073]**；更大 batch 无收益，保持 b6。
+- **多模型概率 ensemble**：4k 初筛 b6+iter35+refine8 看似 +0.038，全新 20k
+  电池 CR `5210000`/`0x9B9B` 上相对 b6 净分 **−0.0095 [−0.0357, +0.0172]**，
+  放弃。
+- **隐藏信息 oracle critic**：修复本地 84 张牌山 oracle 编码后离线测试；
+  seed 切分上 raw oracle CNN / 手写 summary 特征均无法泛化（out-of-sample
+  value EV 最高约 0.07~0.11，与可见信息基线相当，同批过拟合严重），未接入
+  PPO；Rust 改动已回退。
+- **wait guard margin 扫描**：margin1 vs margin2 在全新 20k 电池 FG
+  `5910000`/`0xF3F3` 上净分 −0.0034 [−0.0155, +0.0081]，自摸率 +0.06pp；
+  margin3/4/6 在 4k 上净分负，保持 margin=2。

@@ -5,6 +5,14 @@ import numpy as np
 from torch.distributions import Normal, Categorical
 from typing import *
 
+# 本地规则下每个花色内 1<->9 / 2<->8 ... 完全对称（顺子、七对、混/清一色、
+# 买马命中集合 {1,5,9} 均保持不变）。模型因 Conv1d 的固定牌序存在位置偏差，
+# greedy 推理时对原局面与秩反射局面做概率平均，再套 wait guard。
+_REFLECT_PERM = np.array(
+    [s * 9 + (8 - r) for s in range(3) for r in range(9)] + list(range(27, 34)),
+    dtype=np.int64,
+)
+
 class MortalEngine:
     def __init__(
         self,
@@ -20,6 +28,7 @@ class MortalEngine:
         name = 'NoName',
         explore_rate = 0,
         enable_wait_guard = True,
+        enable_reflection_tta = True,
     ):
         self.engine_type = 'mortal'
         self.device = device or torch.device('cpu')
@@ -36,6 +45,7 @@ class MortalEngine:
         self.name = name
         self.explore_rate = explore_rate
         self.enable_wait_guard = enable_wait_guard
+        self.enable_reflection_tta = enable_reflection_tta
 
     def react_batch(self, obs, masks, invisible_obs):
         try:
@@ -43,12 +53,47 @@ class MortalEngine:
                 torch.autocast(self.device.type, enabled=self.enable_amp),
                 torch.inference_mode(),
             ):
-                actions, q_out, masks_out, is_greedy = self._react_batch(obs, masks, invisible_obs)
+                if (
+                    self.enable_reflection_tta
+                    and self.version == 4
+                    and self.explore_rate == 0
+                ):
+                    actions, q_out, masks_out, is_greedy = self._react_batch_reflection(obs, masks, invisible_obs)
+                else:
+                    actions, q_out, masks_out, is_greedy = self._react_batch(obs, masks, invisible_obs)
             if self.enable_wait_guard and self.explore_rate == 0:
                 self._apply_wait_guard(obs, masks, actions)
             return actions, q_out, masks_out, is_greedy
         except Exception as ex:
             raise Exception(f'{ex}\n{traceback.format_exc()}')
+
+    def _react_batch_reflection(self, obs, masks, invisible_obs):
+        obs_arr = np.stack(obs, axis=0)
+        masks_arr = np.stack(masks, axis=0)
+        bsz = obs_arr.shape[0]
+        obs_refl = obs_arr[:, :, _REFLECT_PERM]
+        masks_refl = masks_arr.copy()
+        masks_refl[:, :34] = masks_arr[:, _REFLECT_PERM]
+        combined_obs = np.concatenate((obs_arr, obs_refl), axis=0)
+        combined_masks = np.concatenate((masks_arr, masks_refl), axis=0)
+        if invisible_obs is not None:
+            inv_arr = np.stack(invisible_obs, axis=0)
+            inv_refl = inv_arr[:, :, _REFLECT_PERM]
+            combined_inv = list(np.concatenate((inv_arr, inv_refl), axis=0))
+        else:
+            combined_inv = None
+        _, q_out, masks_out, is_greedy = self._react_batch(
+            list(combined_obs), list(combined_masks), combined_inv
+        )
+        q_arr = np.asarray(q_out, dtype=np.float32)
+        q_orig = q_arr[:bsz]
+        q_refl = q_arr[bsz:]
+        q_back = np.zeros_like(q_refl)
+        q_back[:, _REFLECT_PERM] = q_refl[:, :34]
+        q_back[:, 34:] = q_refl[:, 34:]
+        q_avg = 0.5 * (q_orig + q_back)
+        actions = q_avg.argmax(axis=-1).tolist()
+        return actions, q_avg.tolist(), masks_out[:bsz], is_greedy[:bsz]
 
     def _apply_wait_guard(self, obs, masks, actions, margin=2):
         from libriichi.algo import shanten

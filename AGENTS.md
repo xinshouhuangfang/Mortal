@@ -59,10 +59,12 @@ deep reinforcement learning. Code is licensed AGPL-3.0-or-later.
   tried (including negative results) are in `HANDOFF.md` at the repo root.
   Read it before starting new training or evaluation work.
 - Shipped model: `mortal/mortal.pth` (96×24 self-play PPO big-batch iter6,
-  built on GAE/joint-value iter35 with float16 double-data batches and the
-  greedy wait guard in `MortalEngine`). It significantly beats
-  `mortal/heuristic_v2.py` on both net score and self-draw rate and beats
-  iter35 (see `HANDOFF.md`).
+  built on GAE/joint-value iter35 with float16 double-data batches). Greedy
+  inference in `MortalEngine` applies rank-reflection symmetry TTA (averaging
+  original and reflected action probabilities; 40k fresh seeds: net +0.0371,
+  self-draw +0.25pp over no-TTA) followed by the wait guard. It significantly
+  beats `mortal/heuristic_v2.py` on both net score and self-draw rate
+  (see `HANDOFF.md`).
 - Evaluation must use a fixed seed battery and cluster the bootstrap by seed;
   a single seed batch of a few thousand games is not enough to claim a gain.
 
