@@ -19,6 +19,7 @@ class MortalEngine:
         enable_rule_based_agari_guard = False,
         name = 'NoName',
         explore_rate = 0,
+        enable_wait_guard = True,
     ):
         self.engine_type = 'mortal'
         self.device = device or torch.device('cpu')
@@ -34,6 +35,7 @@ class MortalEngine:
         self.enable_rule_based_agari_guard = enable_rule_based_agari_guard
         self.name = name
         self.explore_rate = explore_rate
+        self.enable_wait_guard = enable_wait_guard
 
     def react_batch(self, obs, masks, invisible_obs):
         try:
@@ -41,9 +43,51 @@ class MortalEngine:
                 torch.autocast(self.device.type, enabled=self.enable_amp),
                 torch.inference_mode(),
             ):
-                return self._react_batch(obs, masks, invisible_obs)
+                actions, q_out, masks_out, is_greedy = self._react_batch(obs, masks, invisible_obs)
+            if self.enable_wait_guard and self.explore_rate == 0:
+                self._apply_wait_guard(obs, masks, actions)
+            return actions, q_out, masks_out, is_greedy
         except Exception as ex:
             raise Exception(f'{ex}\n{traceback.format_exc()}')
+
+    def _apply_wait_guard(self, obs, masks, actions, margin=2):
+        from libriichi.algo import shanten
+        from heuristic_v2 import best_discard_v2, TILES_SEEN_ROW
+
+        for i, a in enumerate(actions):
+            if a >= 34:
+                continue
+            o = np.asarray(obs[i])
+            m = np.asarray(masks[i]).astype(bool)
+            counts = np.rint(o[:4].sum(axis=0)).astype(int)
+            if counts[a] <= 0:
+                continue
+            ln = 4 - max(0, 14 - int(counts.sum())) // 3
+            c2 = counts.copy(); c2[a] -= 1
+            if shanten(c2.tolist(), ln) != 0:
+                continue
+            seen = np.rint(o[TILES_SEEN_ROW] * 4).astype(int)
+            vt = best_discard_v2(counts, ln, m[:34], seen)
+            if vt < 0 or vt == a:
+                continue
+            cv = counts.copy(); cv[vt] -= 1
+            if shanten(cv.tolist(), ln) != 0:
+                continue
+            def live_waits(c):
+                total = 0
+                for u in range(34):
+                    if c[u] >= 4:
+                        continue
+                    rem = 4 - int(seen[u])
+                    if rem <= 0:
+                        continue
+                    c[u] += 1
+                    if shanten(c.tolist(), ln) == -1:
+                        total += rem
+                    c[u] -= 1
+                return total
+            if live_waits(cv) - live_waits(c2) >= margin:
+                actions[i] = int(vt)
 
     def _react_batch(self, obs, masks, invisible_obs):
         obs = torch.as_tensor(np.stack(obs, axis=0), device=self.device)

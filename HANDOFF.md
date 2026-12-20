@@ -495,3 +495,19 @@ v2/模型）。若在桌面运行 v12，需要重新 `cargo build --release -p l
     iter50 −0.027，iter56 +0.011；均不显著。
 - 结论：**iter42–56 未稳定超过 iter35，保持 iter35 发布**；
   value_net 热启动把 EV 提到 0.11 但尚未转化为新鲜电池上的显著提升。
+
+
+### 听牌待牌 wait guard 集成（2026-12-20）
+
+- 审计：iter35 500 个不同 seed 自对弈中听牌切牌 8,354 次，与 v2 不同的 358 次；
+  其中 179 次模型选了更少剩余待牌，161 次连平均番数也不比 v2 高（纯损牌效）。
+- guard：在 `MortalEngine.react_batch`（greedy，explore_rate=0）中，若模型切牌后
+  已听牌、且 v2 最佳切牌的 live waits 多至少 2 张，则回退到 v2 切牌；训练用的
+  `SamplingEngine` 覆盖 `react_batch`，不应用 guard。
+- 验证：
+  - 4,000 seeds marker2：+0.013 [−0.007,+0.034]（未显著）；
+  - **20,000 seeds（80,000 局）**：base net +0.228 → guard +0.246，
+    配对净分 **+0.0179 [+0.0096, +0.0267]**，自摸率 **+0.21pp [+0.15,+0.28]**；
+  - 集成进引擎后全新电池 EE（4000 seeds）：iter35+guard vs v2 自摸率 24.24%，
+    净分 +0.293 [+0.202,+0.388]。
+- 已提交 `mortal/engine.py`；发布模型仍为 GAE iter35（权重未变，靠推理 guard 增强）。
