@@ -3,7 +3,7 @@
 这封文档用于**换机器 / 新开 opencode 会话**时快速接手。先读 `AGENTS.md`，
 再读这里；`mortal/MODEL.md` 里有规则、模型和评测的细节。
 
-最后更新：2026-12-20（96×24 自对弈 PPO GAE iter35 发布，价值基线/信用分配改进有效）
+最后更新：2026-12-20（96×24 自对弈 PPO big-batch iter6 发布，float16 双倍数据续训有效）
 
 ---
 
@@ -11,32 +11,29 @@
 
 | 项目 | 状态 |
 |---|---|
-| 已发布模型 | `mortal/mortal.pth` = **96×24 自对弈 PPO GAE iter35**（Git LFS） |
+| 已发布模型 | `mortal/mortal.pth` = **96×24 自对弈 PPO big-batch iter6**（Git LFS） |
 | 网络 | Mortal v4，**96 通道 × 24 残差块，约 2.91M 参数** |
-| 当前最强策略 | `mortal/mortal.pth`（96×24 GAE iter35；净分和自摸率均显著胜 v2） |
+| 当前最强策略 | `mortal/mortal.pth`（96×24 big-batch iter6 + wait guard；净分和自摸率均显著胜 v2） |
 | 规则 | 单 kyoku、只能自摸、无荣和（抢杠除外）；详见 `MODEL.md` |
 | 评测 | 4000 seeds = 16000 局，按 seed 聚类 bootstrap |
 
-### 价值基线/GAE + joint value（2026-12-20，当前发布版本 iter35）
+### float16 双倍数据 batch 续训（2026-12-20，当前发布版本 big-batch iter6）
 
-- 从 96×24 蒸馏热启动 `rl96_init` 重新训练 40 轮，和旧 iter8 使用相同
-  数据/采样/学习率配置，只改价值基线与信用分配：
-  - 每条轨迹固定回报 `R = E[m|s_0]·H + K`，batch 标准化；
-  - GAE λ=0.95、γ=1；优势 `A_t` 由 TD 误差递推；
-  - 价值头与 policy 共享 trunk 联合训练（vf_coef 0.1），checkpoint 额外保存
-    `value_net`；
-  - 共 40 轮 × 12,000 局 = 480,000 局，T=3.0、lr=3e-5、batch 2048。
-- 稳健评测（全新电池 Y=`2610000`/`0xF1F1`、Z=`2710000`/`0x2D2D`，
-  各 4000 seeds，合计 8000 seeds = 32,000 局）：
-  - **GAE iter35 vs v2**：自摸率 **23.66% [23.26–24.06]**，均势 22.34%，
-    自摸率差 **+1.31pp [+0.94, +1.71]**，净分 **+0.232 [+0.169, +0.300]**；
-  - **旧 96×24 iter8 vs v2（同电池）**：自摸率 23.06%，净分 +0.164；
-  - **GAE iter35 − 旧 iter8（对 v2 配对）**：净分 **+0.068 [+0.002, +0.133]**，
-    自摸率 **+0.59pp [+0.20, +1.00]**，两项显著；
-  - 单批 seed 94000：vs baseline 净分 +1.520、自摸率 29.1%；vs v2 净分 +0.243、
-    自摸率 24.3%。
-- **GAE iter35 已替换 `mortal/mortal.pth`**；旧 96×24 iter8 保留为历史版本。
-- 历史：下面的 64×20 与 iter8 段落是旧记录。
+- 从 GAE iter35 + wait guard 出发，每轮 12,000 自对弈 + 12,000 对 v2
+  （约 100 万状态/轮），观察以 float16 存储减半宿主内存；T=3.0、lr=3e-5、
+  batch 2048、GAE λ=0.95、vf_coef 0.1、value_net 热启动；共 8 轮 = 192,000 局。
+- 全新电池 SS=`4510000`/`0x2E2E`、TT=`4610000`/`0x3F3F`，各 20,000 seeds，
+  合计 **40,000 seeds = 160,000 局**：
+  - big-batch iter6 vs v2：自摸率 **24.20% [24.02–24.38]**，均势 22.39%，
+    自摸率差 **+1.82pp [+1.64,+1.99]**，净分 **+0.283 [+0.254,+0.312]**；
+  - iter35 vs v2（同电池）：自摸率 24.10%，净分 +0.253；
+  - **big-batch iter6 − iter35（对 v2 配对）**：净分 **+0.030 [+0.008,+0.053]**（显著），
+    自摸率 +0.10pp [−0.04,+0.24]；
+  - 单批 seed 94000：vs baseline 净分 +1.393、自摸率 28.7%；vs v2 净分 +0.303、
+    自摸率 24.6%。
+- **big-batch iter6 已替换 `mortal/mortal.pth`**；engine 的 wait guard 保持默认开启。
+- 说明：本轮之前还测试了 GAE iter42–56、T=2.5/lr=2e-5 refinement、唯一自对弈数据、
+  wait-guard 权重蒸馏、通用 ukeire margin4 guard、model soup 等，均未稳定提升。
 ---
 
 ## 2. 评测协议（重要）
@@ -71,6 +68,7 @@ arena 每个 seed 打 4 局，**同一副牌、只轮换座位**。所以：
 | 大规模自对弈 PPO（64×20，40 轮，480k 局） | **成功**：iter40 净分与自摸率均显著超过 v2（见第 9 节） |
 | 更大模型 96×24 自对弈 PPO（8 轮，96k 局） | **成功**：iter8 净分 +0.173、自摸率 +0.94pp 超过 v2（见第 10 节） |
 | 价值基线/GAE + joint value（40 轮，480k 局） | **成功**：iter35 净分 +0.232、自摸率 +1.31pp 超过 v2；相对 iter8 配对 +0.068/+0.59pp（显著） |
+| float16 双倍数据 batch（8 轮，192k 局） | **成功**：big-batch iter6 相对 iter35+guard 净分 +0.030 [+0.008,+0.053]；40k seeds 净分 +0.283、自摸率 +1.82pp over v2 |
 | iter8 低有效牌回退 guard（margin 1/3/6/10） | 4000 seeds：相对 iter8 净分 −0.146 / −0.028 / +0.009 / −0.007，均无正收益；强 guard 明显变差 |
 | GAE iter35 5对子七对一向听禁碰 guard | 500 局审计：121 次机会模型碰 50 次，v2 仅 6 次；4000 seeds 禁碰相对原模型净分 +0.005 [−0.019,+0.030]、自摸率 −0.11pp，无提升 |
 | 碰/过反事实规则 | 6000 seeds +0.033 [−0.082, +0.152]，不显著 |
@@ -167,7 +165,7 @@ python3 analyze_play.py --last 3
 | `AGENTS.md` | 项目基线上下文（先读） |
 | `HANDOFF.md` | 本文件：当前状态与负结果 |
 | `mortal/MODEL.md` | 规则、模型、评测数字 |
-| `mortal/mortal.pth` | 当前 96×24 GAE iter35 模型（LFS） |
+| `mortal/mortal.pth` | 当前 96×24 big-batch iter6 模型（LFS） |
 | `mortal/heuristic_v2.py` | 最强规则策略（速度 + live ukeire） |
 | `mortal/heuristic_v4.py` ~ `v7.py` | 番数/杠防守实验（负结果） |
 | `mortal/play_human.py` | 人机对战（文本/GUI） |
