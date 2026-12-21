@@ -61,10 +61,11 @@ deep reinforcement learning. Code is licensed AGPL-3.0-or-later.
 - Shipped model: `mortal/mortal.pth` (96×24 self-play PPO big-batch iter6,
   built on GAE/joint-value iter35 with float16 double-data batches). Greedy
   inference in `MortalEngine` applies rank-reflection symmetry TTA (averaging
-  original and reflected action probabilities; 40k fresh seeds: net +0.0371,
-  self-draw +0.25pp over no-TTA) followed by the wait guard. It significantly
-  beats `mortal/heuristic_v2.py` on both net score and self-draw rate
-  (see `HANDOFF.md`).
+  original and reflected action probabilities), then the wait guard, then the
+  pon guard (when tenpai and pon strictly increases live waits). On 40k fresh
+  seeds the current engine reaches self-draw 24.75% and net +0.3587 vs v2;
+  pon guard alone adds net +0.0581 and self-draw +0.48pp over no-pon-guard.
+  It significantly beats `mortal/heuristic_v2.py` (see `HANDOFF.md`).
 - Evaluation must use a fixed seed battery and cluster the bootstrap by seed;
   a single seed batch of a few thousand games is not enough to claim a gain.
 
