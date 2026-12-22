@@ -840,3 +840,15 @@ v2/模型）。若在桌面运行 v12，需要重新 `cargo build --release -p l
     [−0.13,+0.19]，完全持平。
 - 结论：在 critic EV 约 0.09 的情况下，λ=0.99 提高优势方差但未带来
   任何可测收益；保持 v5 iter13 发布。
+
+### Fan-aware wait guard 试验（2026-12-23）
+
+- 从 obs 解码自己副露/暗杠，精确计算 local fan（x 番数 × live waits）：
+  - `raw_gt_fan_ge`：v2 候选 live waits 严格更多且 fan-weighted waits 不下降才覆盖；
+  - `fan_gt_raw_ge`：fan-weighted waits 更高且 live waits 不减少才覆盖。
+- 全新 4k 电池 `10100000`/`0x4C4C` 相对当前 `TTA + wait guard(2) + pon guard(1)`：
+  - base：自摸 25.17%、净分 +0.4071；
+  - `raw_gt_fan_ge`：配对净分 **+0.0008 [−0.0278,+0.0279]**，自摸 +0.06pp；
+  - `fan_gt_raw_ge`：配对净分 **+0.0027 [−0.0255,+0.0305]**，自摸 +0.06pp。
+- 两个变体都在噪声内，没有可测实用收益；按项目标准不再上 20k
+  确认，保持现有 wait guard(margin=2) 配置。
