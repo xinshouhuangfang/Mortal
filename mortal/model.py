@@ -135,7 +135,7 @@ class Brain(nn.Module):
                 self.logsig_head = nn.Linear(512, 512)
             case 2:
                 pass
-            case 3 | 4:
+            case 3 | 4 | 5:
                 norm_builder = partial(nn.BatchNorm1d, conv_channels, momentum=0.01, eps=1e-3)
                 if Norm == "GN":
                     norm_builder = partial(nn.GroupNorm, num_channels=conv_channels,num_groups=32, eps=1e-3)
@@ -167,7 +167,7 @@ class Brain(nn.Module):
                 mu = self.mu_head(latent_out)
                 logsig = self.logsig_head(latent_out)
                 return mu, logsig
-            case 2 | 3 | 4:
+            case 2 | 3 | 4 | 5:
                 return self.actv(phi)
             case _:
                 raise ValueError(f'Unexpected version {self.version}')

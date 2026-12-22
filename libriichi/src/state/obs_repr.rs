@@ -3,6 +3,8 @@ use super::{PlayerState};
 use crate::array::Simple2DArray;
 use crate::consts::{ACTION_SPACE, MAX_VERSION, obs_shape};
 use crate::tile::Tile;
+use crate::algo::shanten;
+use crate::algo::fan::local_fan;
 use crate::{tuz};
 
 use ndarray::prelude::*;
@@ -179,7 +181,7 @@ impl<'a> ObsEncoderContext<'a> {
             self.idx += 1;
         }
 
-        if matches!(self.version, 2 | 3 | 4) {
+        if matches!(self.version, 2 | 3 | 4 | 5) {
             for (tid, count) in state.tiles_seen.iter().copied().enumerate() {
                 self.arr.assign(self.idx, tid, count as f32 / 4.);
             }
@@ -327,6 +329,63 @@ impl<'a> ObsEncoderContext<'a> {
             }
         }
         self.idx += 1;
+
+        if self.version == 5 {
+            // Four extra high-value rows for local rules:
+            // 508: live ukeire / live waits per discard (v2 heuristic metric)
+            // 509: shanten after discard
+            // 510: fan-weighted live waits per tenpai discard
+            // 511: one-hot flag of v2 best discard (state-only heuristic feature)
+            if cans.can_discard {
+                let ld = state.tehai_len_div3;
+                let mut fuuro: Vec<Vec<u8>> = Vec::new();
+                for f in &state.fuuro_overview[0] {
+                    fuuro.push(f.iter().map(|t| t.as_u8()).collect());
+                }
+                let ankans: Vec<u8> = state.ankan_overview[0].iter().map(|t| t.as_u8()).collect();
+                let mut best_t = 34usize;
+                let mut best_key = (i8::MAX, i32::MAX, i32::MAX, 34usize);
+                for t in 0..34 {
+                    if state.tehai[t] == 0 {
+                        continue;
+                    }
+                    let mut c2 = state.tehai;
+                    c2[t] -= 1;
+                    let s2 = shanten::calc_all(&c2, ld);
+                    let mut uke = 0i32;
+                    let mut fan_ev = 0i32;
+                    for u in 0..34 {
+                        let seen = state.tiles_seen[u] as i32;
+                        let rem = 4 - seen;
+                        if rem <= 0 || c2[u] >= 4 {
+                            continue;
+                        }
+                        let mut c3 = c2;
+                        c3[u] += 1;
+                        let s3 = shanten::calc_all(&c3, ld);
+                        if s3 < s2 {
+                            uke += rem;
+                            if s2 == 0 && s3 == -1 {
+                                let f = local_fan(&c3, &fuuro, &ankans);
+                                fan_ev += rem * f;
+                            }
+                        }
+                    }
+                    self.arr.assign(self.idx, t, uke as f32 / 84.0);
+                    self.arr.assign(self.idx + 1, t, (s2 as f32 + 1.0) / 8.0);
+                    self.arr.assign(self.idx + 2, t, fan_ev as f32 / (84.0 * 4.0));
+                    let key = (s2, -uke, crate::algo::keep_score(&state.tehai, t), t);
+                    if key < best_key {
+                        best_key = key;
+                        best_t = t;
+                    }
+                }
+                if best_t < 34 {
+                    self.arr.assign(self.idx + 3, best_t, 1.0);
+                }
+            }
+            self.idx += 4;
+        }
 
         assert_eq!(self.idx, self.arr.rows());
         let arr = self.arr.build();

@@ -3,7 +3,7 @@
 这封文档用于**换机器 / 新开 opencode 会话**时快速接手。先读 `AGENTS.md`，
 再读这里；`mortal/MODEL.md` 里有规则、模型和评测的细节。
 
-最后更新：2026-12-22（追加 pon guard；b6+TTA+wait+pon 40k seeds 净分 +0.3587）
+最后更新：2026-12-22（v5 贵价特征 PPO iter8 发布；40k seeds 净分 +0.3816）
 
 ---
 
@@ -11,9 +11,9 @@
 
 | 项目 | 状态 |
 |---|---|
-| 已发布模型 | `mortal/mortal.pth` = **96×24 自对弈 PPO big-batch iter6**（Git LFS） |
+| 已发布模型 | `mortal/mortal.pth` = **96×24 v5 贵价特征 PPO iter8**（Git LFS） |
 | 网络 | Mortal v4，**96 通道 × 24 残差块，约 2.91M 参数** |
-| 当前最强策略 | `mortal/mortal.pth`（96×24 big-batch iter6 + 秩反射对称 TTA + wait guard + pon guard；净分和自摸率均显著胜 v2） |
+| 当前最强策略 | `mortal/mortal.pth`（v5 贵价特征 iter8 + 秩反射对称 TTA + wait guard + pon guard；净分和自摸率均显著胜 v2） |
 | 规则 | 单 kyoku、只能自摸、无荣和（抢杠除外）；详见 `MODEL.md` |
 | 评测 | 4000 seeds = 16000 局，按 seed 聚类 bootstrap |
 
@@ -663,3 +663,31 @@ v2/模型）。若在桌面运行 v12，需要重新 `cargo build --release -p l
   - 单批 seed 94000（当前引擎默认对双方生效）：vs v2 自摸率 24.9%、
     净分 +0.318；vs baseline 自摸率 28.5%、净分 +1.342。
 - 已集成进 `mortal/engine.py`；模型权重仍为 big-batch iter6。
+
+### v5 贵价特征 PPO（2026-12-22，当前发布模型）
+
+- 从 b6 权重初始化，给现有 96×24 架构增加 4 个输入通道（508→512×34），
+  新通道权重初始为 0（初始输出与 b6 完全一致），低 lr=1e-5 PPO 8 轮
+  （每轮 12k self + 12k v2）：
+  - 行 508：每个切牌候选的 v2 口径 live ukeire / live waits；
+  - 行 509：切牌后向听数；
+  - 行 510：听牌切牌按剩余待牌加权的期望番数；
+  - 行 511：v2 最佳切牌 one-hot。
+- 实现位于 `libriichi/src/state/obs_repr.rs` 的 version5 编码，
+  `obs_shape(5)=(512,34)`；`model.py`/`engine.py` 增加 version5 兼容，
+  `config.toml` 版本改为 5。
+- 验证：
+  - 4k 电池 GG2=`7510000`/`0x3D3D`：iter8 相对 b6+TTA+wait+pon
+    净分 +0.0655 [+0.0112,+0.1236]、自摸率 +0.44pp；
+  - 全新 20k 电池 A=`7710000`/`0x4E4E`：配对净分 +0.0196 [−0.0060,+0.0446]、
+    自摸率 +0.14pp；
+  - 全新 20k 电池 B=`7810000`/`0x5F5F`：配对净分 +0.0222 [−0.0042,+0.0465]、
+    自摸率 +0.13pp；
+  - A+B 合并 40,000 seeds：baseline 自摸率 24.81%、净分 +0.3607；
+    v5 iter8 自摸率 **24.95% [24.76–25.13]**、净分 **+0.3816 [+0.3519,+0.4123]**；
+    配对差净分 **+0.0209 [+0.0029,+0.0391]**、自摸率 **+0.14pp [+0.03,+0.25]**，
+    均显著。
+  - 单批 seed 94000：vs v2 自摸率 25.2%、净分 +0.377；vs baseline 自摸率 29.0%、
+    净分 +1.426。
+- 已发布 `mortal/mortal.pth`（v5 iter8）；`config.toml` version=5；
+  需确保 `libriichi.so` 从当前 Rust 源码重新构建。

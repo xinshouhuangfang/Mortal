@@ -57,7 +57,7 @@ class MortalEngine:
             ):
                 if (
                     self.enable_reflection_tta
-                    and self.version == 4
+                    and self.version in (4, 5)
                     and self.explore_rate == 0
                 ):
                     actions, q_out, masks_out, is_greedy = self._react_batch_reflection(obs, masks, invisible_obs)
@@ -203,7 +203,7 @@ class MortalEngine:
                 else:
                     latent = mu
                 q_out = self.dqn(latent, masks)
-            case 2 | 3 | 4:
+            case 2 | 3 | 4 | 5:
                 phi = self.brain(obs)
                 q_out = self.dqn(phi, masks)
     
