@@ -3,7 +3,7 @@
 这封文档用于**换机器 / 新开 opencode 会话**时快速接手。先读 `AGENTS.md`，
 再读这里；`mortal/MODEL.md` 里有规则、模型和评测的细节。
 
-最后更新：2026-12-22（v5 贵价特征 PPO iter8 发布；40k seeds 净分 +0.3816）
+最后更新：2026-12-22（v5 贵价特征 PPO iter13 发布；40k seeds 净分 +0.4169）
 
 ---
 
@@ -11,9 +11,9 @@
 
 | 项目 | 状态 |
 |---|---|
-| 已发布模型 | `mortal/mortal.pth` = **96×24 v5 贵价特征 PPO iter8**（Git LFS） |
+| 已发布模型 | `mortal/mortal.pth` = **96×24 v5 贵价特征 PPO iter13**（Git LFS） |
 | 网络 | Mortal v4，**96 通道 × 24 残差块，约 2.91M 参数** |
-| 当前最强策略 | `mortal/mortal.pth`（v5 贵价特征 iter8 + 秩反射对称 TTA + wait guard + pon guard；净分和自摸率均显著胜 v2） |
+| 当前最强策略 | `mortal/mortal.pth`（v5 贵价特征 iter13 + 秩反射对称 TTA + wait guard + pon guard；净分和自摸率均显著胜 v2） |
 | 规则 | 单 kyoku、只能自摸、无荣和（抢杠除外）；详见 `MODEL.md` |
 | 评测 | 4000 seeds = 16000 局，按 seed 聚类 bootstrap |
 
@@ -691,3 +691,20 @@ v2/模型）。若在桌面运行 v12，需要重新 `cargo build --release -p l
     净分 +1.426。
 - 已发布 `mortal/mortal.pth`（v5 iter8）；`config.toml` version=5；
   需确保 `libriichi.so` 从当前 Rust 源码重新构建。
+
+### v5 贵价特征续训 iter9–16（2026-12-22，发布 iter13）
+
+- 从 v5 iter8 继续 8 轮 PPO（12k self + 12k v2/轮，T=3.0、lr=1e-5）。
+  4k 初筛 iter10/13 领先；全新 20k 电池 A=`8110000`/`0x8C8C` 上
+  iter13 vs iter8 净分 +0.0341 [+0.0117,+0.0581]、自摸 +0.24pp。
+- 第二组全新 20k 电池 B=`8210000`/`0x9D9D`：iter13 配对净分 +0.0196
+  [−0.0031,+0.0423]、自摸 +0.09pp。
+- A+B 合并 40,000 seeds：
+  - iter8：自摸率 24.94%、均势 22.48%、净分 +0.3901 [+0.3598,+0.4202]；
+  - iter13：自摸率 **25.11% [24.91–25.30]**、均势 22.48%、净分
+    **+0.4169 [+0.3866,+0.4473]**；
+  - 配对差净分 **+0.0269 [+0.0109,+0.0429]**、自摸率
+    **+0.17pp [+0.07,+0.27]**，均显著。
+- iter14～16 在 dev/4k 回落，保持 iter13。单批 seed 94000：vs v2 自摸 25.5%、
+  净分 +0.452；vs baseline 自摸 29.3%、净分 +1.430。
+- 已用 `iter13.pth` 替换 `mortal/mortal.pth` 并发布。

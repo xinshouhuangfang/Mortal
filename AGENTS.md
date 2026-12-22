@@ -58,13 +58,13 @@ deep reinforcement learning. Code is licensed AGPL-3.0-or-later.
 - The shipped model, evaluation protocol, and a map of what has already been
   tried (including negative results) are in `HANDOFF.md` at the repo root.
   Read it before starting new training or evaluation work.
-- Shipped model: `mortal/mortal.pth` = 96×24 **v5 feature PPO iter8** (built
-  from big-batch iter6 with 4 extra per-tile input rows: v2 live ukeire/waits,
-  post-discard shanten, fan-weighted waits, v2 best-discard one-hot; obs shape
-  512×34). Greedy inference in `MortalEngine` applies rank-reflection symmetry
-  TTA, then wait guard, then pon guard. On 40k fresh seeds the current engine
-  reaches self-draw 24.95% and net +0.3816 vs v2; v5 features add net +0.0209
-  and self-draw +0.14pp over b6+TTA+wait+pon. It significantly beats
+- Shipped model: `mortal/mortal.pth` = 96×24 **v5 feature PPO iter13**
+  (built from big-batch iter6 with 4 extra per-tile input rows: v2 live
+  ukeire/waits, post-discard shanten, fan-weighted waits, v2 best-discard
+  one-hot; obs shape 512×34). Greedy inference in `MortalEngine` applies
+  rank-reflection symmetry TTA, then wait guard, then pon guard. On 40k fresh
+  seeds iter13 reaches self-draw 25.11% and net +0.4169 vs v2; iter13 adds net
+  +0.0269 and self-draw +0.17pp over v5 iter8. It significantly beats
   `mortal/heuristic_v2.py` (see `HANDOFF.md`).
 - Evaluation must use a fixed seed battery and cluster the bootstrap by seed;
   a single seed batch of a few thousand games is not enough to claim a gain.
