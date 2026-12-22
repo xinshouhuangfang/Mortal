@@ -2,10 +2,12 @@
 
 - 文件：`mortal/mortal.pth`（Git LFS）
 - 架构：96 通道 × 24 残差块（约 **2.91M 参数**），观测 `v5`（512×34：原 508 行 + 4 行贵价特征）
-- 来源：`baseline.pth` → BC → 32×16 DAgger → 64×20 BC/DAgger r1/r2
+- 历史来源：原弱 BC 基线 → BC → 32×16 DAgger → 64×20 BC/DAgger r1/r2
   → 64×20 自对弈 PPO iter24/32/40 → 蒸馏热启动 96×24 → 96×24 iter8
   → 价值基线/GAE + joint value 40 轮 iter35 → float16 双倍数据 batch 8 轮 iter6
   → v5 贵价特征低 lr PPO 16 轮（发布 **iter13**）
+- `baseline.pth`：已替换为 **96×24 GAE/joint-value iter35** 固定参考基线
+  （原 32×16 BC 基线过弱，对 v2 净分约 −0.802；当前 baseline 对 v2 约 +0.344）
 - big-batch 续训（从 iter35 出发）：
   - 每轮 12,000 自对弈 + 12,000 对 v2（约 100 万状态/轮），观察以 float16
     存储减半内存；T=3.0、lr=3e-5、batch 2048、GAE λ=0.95、vf_coef 0.1，
@@ -75,7 +77,7 @@
 
 | 对手 | 自摸率 | 流局率 | 净分/局（含买马/番型/杠点） |
 |---|---|---|---|
-| `baseline.pth` | 29.3% | 11.0% | **+1.430** |
+| `baseline.pth`（GAE iter35） | 23.9% | 7.0% | **+0.132** |
 | `heuristic_v2.py`（v2） | 25.5% | 9.5% | **+0.452** |
 
 ### 推理 wait guard
