@@ -1,7 +1,7 @@
 # 当前模型（96×24 v5 贵价特征 PPO iter13 + 秩反射对称 TTA + wait guard + pon guard + fan guard）
 
 - 文件：`mortal/mortal.pth`（Git LFS）
-- 架构：96 通道 × 24 残差块（约 **2.91M 参数**），观测 `v5`（512×34：原 508 行 + 4 行贵价特征）
+- 架构：96 通道 × 24 残差块（约 **2.91M 参数**），观测 `v6`（427×34：v5 的 512 行去掉 85 个恒零或重复行，权重等价转换；含 4 行贵价特征）
 - 历史来源：原弱 BC 基线 → BC → 32×16 DAgger → 64×20 BC/DAgger r1/r2
   → 64×20 自对弈 PPO iter24/32/40 → 蒸馏热启动 96×24 → 96×24 iter8
   → 价值基线/GAE + joint value 40 轮 iter35 → float16 双倍数据 batch 8 轮 iter6
@@ -113,8 +113,8 @@
 
 `wait guard` 只看张数，会放弃对对胡等高番听牌。fan guard 排在 wait guard 和
 pon guard 之后：已听牌时，若另一张切牌的平均番数至少高 0.5，且“有效待牌 × 番数”
-高出 5% 以上，则改切该牌。数值取自 v5 特征行 508/509/510，仅 version 5 的 greedy
-推理启用（`enable_fan_guard`）。新规则下 40,000 seeds 配对净分
+高出 5% 以上，则改切该牌。数值取自观测特征行（见 `obs_layout.py`），greedy
+推理默认启用（`enable_fan_guard`）。新规则下 40,000 seeds 配对净分
 +0.0128 ± 0.0065、自摸率 −0.12 ± 0.03pp（用少量和牌率换更大的牌）。
 
 注：arena 每个 seed 的 4 局共享同一副牌，不是独立样本；置信区间按 seed
@@ -122,7 +122,7 @@ pon guard 之后：已听牌时，若另一张切牌的平均番数至少高 0.5
 `winner` 统计，不能用净分符号。
 训练脚本为 `mortal/ppo/`（iter13 的参数见 `ppo/iter13.sh`）；中间 checkpoint 位于
 `/tmp/opencode/selfplay_rl96_feat/`（不在仓库里），
-最终发布 checkpoint 为 `iter13.pth`。`config.toml` 为 96/24、version=5；`libriichi.so` 需用当前 Rust 源码重新构建（新增 `obs_shape(5)=(512,34)`）。
+最终发布 checkpoint 为 `iter13.pth`。`config.toml` 为 96/24、version=6；`libriichi.so` 需用当前 Rust 源码重新构建（新增 `obs_shape(5)=(512,34)`）。
 
 ## 对局
 

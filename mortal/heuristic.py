@@ -14,12 +14,13 @@ import numpy as np
 
 from libriichi.algo import best_discard
 from libriichi.consts import ACTION_SPACE
+from obs_layout import OBS_VERSION
 
 
 class HeuristicEngine:
     engine_type = 'mortal'
     is_oracle = False
-    version = 4
+    version = OBS_VERSION
     enable_quick_eval = False
     enable_rule_based_agari_guard = False
 

@@ -17,10 +17,10 @@ import numpy as np
 
 from libriichi.algo import shanten
 from libriichi.consts import ACTION_SPACE
+from obs_layout import (
+    KAN_SELECT_ROW, OBS_VERSION, PASS_TILE_ROW, TILES_LEFT_ROW, TILES_SEEN_ROW,
+)
 
-TILES_LEFT_ROW = 354
-TILES_SEEN_ROW = 467
-PASS_TILE_ROW = 495
 ND_MAX = 4
 TOTAL_TILES = 136
 
@@ -144,7 +144,7 @@ def _should_pon(counts, len_div3, obs, seen, legal, draws_left, unseen):
 class HeuristicV3Engine:
     engine_type = 'mortal'
     is_oracle = False
-    version = 4
+    version = OBS_VERSION
     enable_quick_eval = False
     enable_rule_based_agari_guard = False
 
@@ -161,7 +161,7 @@ class HeuristicV3Engine:
             return 43
 
         # Engine-asked row for choosing which tile to kan.
-        if obs[494, 0] > 0.5:
+        if obs[KAN_SELECT_ROW, 0] > 0.5:
             for i in range(34):
                 if mask[i]:
                     return i

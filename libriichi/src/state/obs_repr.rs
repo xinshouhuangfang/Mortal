@@ -1,11 +1,10 @@
 use super::item::KawaItem;
 use super::{PlayerState};
 use crate::array::Simple2DArray;
-use crate::consts::{ACTION_SPACE, MAX_VERSION, obs_shape};
+use crate::consts::{ACTION_SPACE, OBS_VERSION, obs_shape};
 use crate::tile::Tile;
 use crate::algo::shanten;
 use crate::algo::fan::local_fan;
-use crate::{tuz};
 
 use ndarray::prelude::*;
 use numpy::{PyArray1, PyArray2};
@@ -13,6 +12,7 @@ use pyo3::prelude::*;
 
 const SELF_KAWA_ITEM_CHANNELS: usize = 2;
 const KAWA_ITEM_CHANNELS: usize = 4;
+const FUURO_CHANNELS: usize = 2;
 
 struct ObsEncoderContext<'a> {
     state: &'a PlayerState,
@@ -20,7 +20,6 @@ struct ObsEncoderContext<'a> {
     mask: Array1<bool>,
     idx: usize,
     at_kan_select: bool,
-    version: u32,
 }
 
 #[must_use]
@@ -62,7 +61,7 @@ impl IntegerEncoder {
 
 impl<'a> ObsEncoderContext<'a> {
     fn new(state: &'a PlayerState, version: u32, at_kan_select: bool) -> Self {
-        assert!(version <= MAX_VERSION);
+        assert_eq!(version, OBS_VERSION, "unsupported obs version");
         let shape = obs_shape(version);
         let arr = Simple2DArray::new(shape.0);
         let mask = Array1::default(ACTION_SPACE);
@@ -72,7 +71,6 @@ impl<'a> ObsEncoderContext<'a> {
             mask,
             idx: 0,
             at_kan_select,
-            version,
         }
     }
 
@@ -90,8 +88,6 @@ impl<'a> ObsEncoderContext<'a> {
                 self.arr.assign_rows(self.idx, tile_id, n, 1.);
             });
         self.idx += 4;
-
-        self.encode_tile_set(state.dora_indicators);
 
         state.kawa[0]
             .iter()
@@ -155,22 +151,15 @@ impl<'a> ObsEncoderContext<'a> {
 
         for player_fuuro in &state.fuuro_overview {
             for f in player_fuuro {
-                for tile in f {
-                    let tile_id = tile.as_usize();
-                    let i = (0..4)
-                        .find(|&i| self.arr.get(self.idx + i, tile_id) == 0.)
-                        .unwrap();
-                    self.arr.assign(self.idx + i, tile_id, 1.);
-                    // It is not possible to have more than one aka in a fuuro
-                    // set, at least in tenhou rule, so we simply use one
-                    // channel here.
-                    if tile.is_aka() {
-                        self.arr.fill(self.idx + 4, 1.);
-                    }
+                // Without chi all tiles of a set are the same.
+                let tile_id = f[0].as_usize();
+                self.arr.assign(self.idx, tile_id, 1.);
+                if f.len() == 4 {
+                    self.arr.assign(self.idx + 1, tile_id, 1.);
                 }
-                self.idx += 5;
+                self.idx += FUURO_CHANNELS;
             }
-            self.idx += (4 - player_fuuro.len()) * 5;
+            self.idx += (4 - player_fuuro.len()) * FUURO_CHANNELS;
         }
 
         for player_ankan in &state.ankan_overview {
@@ -181,30 +170,16 @@ impl<'a> ObsEncoderContext<'a> {
             self.idx += 1;
         }
 
-        if matches!(self.version, 2 | 3 | 4 | 5) {
-            for (tid, count) in state.tiles_seen.iter().copied().enumerate() {
-                self.arr.assign(self.idx, tid, count as f32 / 4.);
+        for (tid, count) in state.tiles_seen.iter().copied().enumerate() {
+            self.arr.assign(self.idx, tid, count as f32 / 4.);
+        }
+        self.idx += 1;
+
+        for &player_last_tedashi in &state.last_tedashis[1..] {
+            if let Some(sutehai) = player_last_tedashi {
+                self.arr.assign(self.idx, sutehai.tile.as_usize(), 1.);
             }
             self.idx += 1;
-
-            for &player_last_tedashi in &state.last_tedashis[1..] {
-                if let Some(sutehai) = player_last_tedashi {
-                    let tile = sutehai.tile;
-                    let tile_id = tile.as_usize();
-
-                    self.arr.assign(self.idx, tile_id, 1.);
-                }
-                self.idx += 3;
-            }
-            for &player_riichi_sutehai in &state.riichi_sutehais[1..] {
-                if let Some(sutehai) = player_riichi_sutehai {
-                    let tile = sutehai.tile;
-                    let tile_id = tile.as_usize();
-
-                    self.arr.assign(self.idx, tile_id, 1.);
-                }
-                self.idx += 3;
-            }
         }
 
         state
@@ -230,9 +205,6 @@ impl<'a> ObsEncoderContext<'a> {
             let tile_id = tile.as_usize();
 
             self.arr.assign(self.idx, tile_id, 1.);
-            if state.dora_factor[tile.as_usize()] > 0 {
-                self.arr.fill(self.idx + 2, 1.);
-            }
 
             // pass
             if !self.at_kan_select {
@@ -241,7 +213,7 @@ impl<'a> ObsEncoderContext<'a> {
                 self.mask[tile_id] = true;
             }
         }
-        self.idx += 3;
+        self.idx += 1;
 
         if cans.can_discard {
             state
@@ -278,7 +250,7 @@ impl<'a> ObsEncoderContext<'a> {
                     .for_each(|(t, _)| self.arr.assign(self.idx + 3, t, 1.));
             }
         }
-        self.idx += 5;
+        self.idx += 4;
 
         if cans.can_pon {
             self.arr.fill(self.idx, 1.);
@@ -330,62 +302,60 @@ impl<'a> ObsEncoderContext<'a> {
         }
         self.idx += 1;
 
-        if self.version == 5 {
-            // Four extra high-value rows for local rules:
-            // 508: live ukeire / live waits per discard (v2 heuristic metric)
-            // 509: shanten after discard
-            // 510: fan-weighted live waits per tenpai discard
-            // 511: one-hot flag of v2 best discard (state-only heuristic feature)
-            if cans.can_discard {
-                let ld = state.tehai_len_div3;
-                let mut fuuro: Vec<Vec<u8>> = Vec::new();
-                for f in &state.fuuro_overview[0] {
-                    fuuro.push(f.iter().map(|t| t.as_u8()).collect());
+        // Four high-value rows for local rules:
+        // +0: live ukeire / live waits per discard (v2 heuristic metric)
+        // +1: shanten after discard
+        // +2: fan-weighted live waits per tenpai discard
+        // +3: one-hot flag of v2 best discard (state-only heuristic feature)
+        if cans.can_discard {
+            let ld = state.tehai_len_div3;
+            let mut fuuro: Vec<Vec<u8>> = Vec::new();
+            for f in &state.fuuro_overview[0] {
+                fuuro.push(f.iter().map(|t| t.as_u8()).collect());
+            }
+            let ankans: Vec<u8> = state.ankan_overview[0].iter().map(|t| t.as_u8()).collect();
+            let mut best_t = 34usize;
+            let mut best_key = (i8::MAX, i32::MAX, i32::MAX, 34usize);
+            for t in 0..34 {
+                if state.tehai[t] == 0 {
+                    continue;
                 }
-                let ankans: Vec<u8> = state.ankan_overview[0].iter().map(|t| t.as_u8()).collect();
-                let mut best_t = 34usize;
-                let mut best_key = (i8::MAX, i32::MAX, i32::MAX, 34usize);
-                for t in 0..34 {
-                    if state.tehai[t] == 0 {
+                let mut c2 = state.tehai;
+                c2[t] -= 1;
+                let s2 = shanten::calc_all(&c2, ld);
+                let mut uke = 0i32;
+                let mut fan_ev = 0i32;
+                for u in 0..34 {
+                    let seen = state.tiles_seen[u] as i32;
+                    let rem = 4 - seen;
+                    if rem <= 0 || c2[u] >= 4 {
                         continue;
                     }
-                    let mut c2 = state.tehai;
-                    c2[t] -= 1;
-                    let s2 = shanten::calc_all(&c2, ld);
-                    let mut uke = 0i32;
-                    let mut fan_ev = 0i32;
-                    for u in 0..34 {
-                        let seen = state.tiles_seen[u] as i32;
-                        let rem = 4 - seen;
-                        if rem <= 0 || c2[u] >= 4 {
-                            continue;
+                    let mut c3 = c2;
+                    c3[u] += 1;
+                    let s3 = shanten::calc_all(&c3, ld);
+                    if s3 < s2 {
+                        uke += rem;
+                        if s2 == 0 && s3 == -1 {
+                            let f = local_fan(&c3, &fuuro, &ankans);
+                            fan_ev += rem * f;
                         }
-                        let mut c3 = c2;
-                        c3[u] += 1;
-                        let s3 = shanten::calc_all(&c3, ld);
-                        if s3 < s2 {
-                            uke += rem;
-                            if s2 == 0 && s3 == -1 {
-                                let f = local_fan(&c3, &fuuro, &ankans);
-                                fan_ev += rem * f;
-                            }
-                        }
-                    }
-                    self.arr.assign(self.idx, t, uke as f32 / 84.0);
-                    self.arr.assign(self.idx + 1, t, (s2 as f32 + 1.0) / 8.0);
-                    self.arr.assign(self.idx + 2, t, fan_ev as f32 / (84.0 * 4.0));
-                    let key = (s2, -uke, crate::algo::keep_score(&state.tehai, t), t);
-                    if key < best_key {
-                        best_key = key;
-                        best_t = t;
                     }
                 }
-                if best_t < 34 {
-                    self.arr.assign(self.idx + 3, best_t, 1.0);
+                self.arr.assign(self.idx, t, uke as f32 / 84.0);
+                self.arr.assign(self.idx + 1, t, (s2 as f32 + 1.0) / 8.0);
+                self.arr.assign(self.idx + 2, t, fan_ev as f32 / (84.0 * 4.0));
+                let key = (s2, -uke, crate::algo::keep_score(&state.tehai, t), t);
+                if key < best_key {
+                    best_key = key;
+                    best_t = t;
                 }
             }
-            self.idx += 4;
+            if best_t < 34 {
+                self.arr.assign(self.idx + 3, best_t, 1.0);
+            }
         }
+        self.idx += 4;
 
         assert_eq!(self.idx, self.arr.rows());
         let arr = self.arr.build();
@@ -404,13 +374,8 @@ impl<'a> ObsEncoderContext<'a> {
             let i = &mut counts[tile_id];
             self.arr.assign(self.idx + *i, tile_id, 1.);
             *i += 1;
-
-            if tile.is_aka() {
-                let i = tile.as_usize() - tuz!(5mr);
-                self.arr.fill(self.idx + 4 + i, 1.);
-            }
         }
-        self.idx += 7;
+        self.idx += 4;
     }
 
     fn encode_self_kawa(&mut self, item: Option<&KawaItem>) {

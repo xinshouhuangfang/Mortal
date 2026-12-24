@@ -20,6 +20,7 @@ import json
 import numpy as np
 
 from libriichi.algo import fan
+from obs_layout import TILES_SEEN_ROW
 
 HORSE = (0, 4, 8, 9, 13, 17, 18, 22, 26, 27, 33)
 NAMES = ([f'{i}m' for i in range(1, 10)] + [f'{i}p' for i in range(1, 10)]
@@ -146,12 +147,12 @@ def replay_meta(path):
 
 
 def expected_m(obs):
-    """obs: (N, 508, 34) or (508, 34). Returns E[horse multiplier] per sample."""
+    """obs: (N, C, 34) or (C, 34). Returns E[horse multiplier] per sample."""
     a = np.asarray(obs)
     single = a.ndim == 2
     if single:
         a = a[None]
-    seen = np.rint(a[:, 467, :] * 4).astype(np.int32)
+    seen = np.rint(a[:, TILES_SEEN_ROW, :] * 4).astype(np.int32)
     n = 136 - seen.sum(axis=1)
     horse = 44 - seen[:, list(HORSE)].sum(axis=1)
     n = np.maximum(n, 1)

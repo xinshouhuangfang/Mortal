@@ -2,8 +2,12 @@ import json
 import traceback
 import torch
 import numpy as np
-from torch.distributions import Normal, Categorical
+from torch.distributions import Categorical
 from typing import *
+from obs_layout import (
+    FAN_WAITS_ROW, KAN_SELECT_ROW, LIVE_WAITS_ROW, PASS_TILE_ROW, SHANTEN_ROW,
+    TILES_SEEN_ROW, V2_DISCARD_ROW,
+)
 
 # 本地规则下每个花色内 1<->9 / 2<->8 ... 完全对称（顺子、七对、混/清一色、
 # 买马命中集合 {1,5,9} 均保持不变）。模型因 Conv1d 的固定牌序存在位置偏差，
@@ -13,13 +17,6 @@ _REFLECT_PERM = np.array(
     dtype=np.int64,
 )
 
-# v5 观测中的行号，见 `libriichi/src/state/obs_repr.rs`
-_KAN_SELECT_ROW = 494
-_LIVE_WAITS_ROW = 508
-_SHANTEN_ROW = 509
-_FAN_WAITS_ROW = 510
-_V2_DISCARD_ROW = 511
-
 class MortalEngine:
     def __init__(
         self,
@@ -28,7 +25,6 @@ class MortalEngine:
         is_oracle,
         version,
         device = None,
-        stochastic_latent = False,
         enable_amp = False,
         enable_quick_eval = True,
         enable_rule_based_agari_guard = False,
@@ -46,7 +42,6 @@ class MortalEngine:
         self.dqn = dqn.to(self.device).eval()   # 
         self.is_oracle = is_oracle
         self.version = version
-        self.stochastic_latent = stochastic_latent
 
         self.enable_amp = enable_amp
         self.enable_quick_eval = enable_quick_eval
@@ -64,11 +59,7 @@ class MortalEngine:
                 torch.autocast(self.device.type, enabled=self.enable_amp),
                 torch.inference_mode(),
             ):
-                if (
-                    self.enable_reflection_tta
-                    and self.version in (4, 5)
-                    and self.explore_rate == 0
-                ):
+                if self.enable_reflection_tta and self.explore_rate == 0:
                     actions, q_out, masks_out, is_greedy = self._react_batch_reflection(obs, masks, invisible_obs)
                 else:
                     actions, q_out, masks_out, is_greedy = self._react_batch(obs, masks, invisible_obs)
@@ -76,7 +67,7 @@ class MortalEngine:
                 self._apply_wait_guard(obs, masks, actions)
             if self.enable_pon_guard and self.explore_rate == 0:
                 self._apply_pon_guard(obs, masks, actions, margin=1)
-            if self.enable_fan_guard and self.version == 5 and self.explore_rate == 0:
+            if self.enable_fan_guard and self.explore_rate == 0:
                 self._apply_fan_guard(obs, masks, actions)
             return actions, q_out, masks_out, is_greedy
         except Exception as ex:
@@ -111,67 +102,23 @@ class MortalEngine:
         return actions, q_avg.tolist(), masks_out[:bsz], is_greedy[:bsz]
 
     def _apply_wait_guard(self, obs, masks, actions, margin=2):
-        if self.version == 5:
-            self._apply_wait_guard_v5(obs, actions, margin)
-            return
-
-        from libriichi.algo import shanten
-        from heuristic_v2 import best_discard_v2, TILES_SEEN_ROW
-
-        for i, a in enumerate(actions):
-            if a >= 34:
-                continue
-            o = np.asarray(obs[i])
-            m = np.asarray(masks[i]).astype(bool)
-            counts = np.rint(o[:4].sum(axis=0)).astype(int)
-            if counts[a] <= 0:
-                continue
-            ln = 4 - max(0, 14 - int(counts.sum())) // 3
-            c2 = counts.copy(); c2[a] -= 1
-            if shanten(c2.tolist(), ln) != 0:
-                continue
-            seen = np.rint(o[TILES_SEEN_ROW] * 4).astype(int)
-            vt = best_discard_v2(counts, ln, m[:34], seen)
-            if vt < 0 or vt == a:
-                continue
-            cv = counts.copy(); cv[vt] -= 1
-            if shanten(cv.tolist(), ln) != 0:
-                continue
-            def live_waits(c):
-                total = 0
-                for u in range(34):
-                    if c[u] >= 4:
-                        continue
-                    rem = 4 - int(seen[u])
-                    if rem <= 0:
-                        continue
-                    c[u] += 1
-                    if shanten(c.tolist(), ln) == -1:
-                        total += rem
-                    c[u] -= 1
-                return total
-            if live_waits(cv) - live_waits(c2) >= margin:
-                actions[i] = int(vt)
-
-    def _apply_wait_guard_v5(self, obs, actions, margin):
-        # 与通用版本等价，但向听、有效待牌和 v2 切牌直接取自 v5 特征行。
+        # 听牌时若 v2 切牌的有效待牌多出 margin 张以上，则改切 v2 的选择。
         for i, a in enumerate(actions):
             if a >= 34:
                 continue
             o = obs[i]
-            if o[_KAN_SELECT_ROW, 0] > 0.5 or not o[_V2_DISCARD_ROW].any():
+            if o[KAN_SELECT_ROW, 0] > 0.5 or not o[V2_DISCARD_ROW].any():
                 continue
-            vt = int(o[_V2_DISCARD_ROW].argmax())
+            vt = int(o[V2_DISCARD_ROW].argmax())
             if vt == a or o[0, a] <= 0:
                 continue
-            if round(o[_SHANTEN_ROW, a] * 8) != 1 or round(o[_SHANTEN_ROW, vt] * 8) != 1:
+            if round(o[SHANTEN_ROW, a] * 8) != 1 or round(o[SHANTEN_ROW, vt] * 8) != 1:
                 continue
-            if round((o[_LIVE_WAITS_ROW, vt] - o[_LIVE_WAITS_ROW, a]) * 84) >= margin:
+            if round((o[LIVE_WAITS_ROW, vt] - o[LIVE_WAITS_ROW, a]) * 84) >= margin:
                 actions[i] = vt
 
     def _apply_pon_guard(self, obs, masks, actions, margin=1):
         from libriichi.algo import shanten
-        from heuristic_v2 import TILES_SEEN_ROW, PASS_TILE_ROW
 
         def live_waits(c, ln, seen):
             total = 0
@@ -221,16 +168,16 @@ class MortalEngine:
 
     def _apply_fan_guard(self, obs, masks, actions):
         # 听牌时若另一种听法的平均番数至少高 0.5，且“张数×番数”高出 5% 以上，
-        # 则改切高番听牌。三项数值直接取自 v5 特征行。
+        # 则改切高番听牌。三项数值直接取自特征行。
         for i, a in enumerate(actions):
             if a >= 34:
                 continue
             o = np.asarray(obs[i])
-            if o[_KAN_SELECT_ROW, 0] > 0.5:
+            if o[KAN_SELECT_ROW, 0] > 0.5:
                 continue
-            shanten = np.rint(o[_SHANTEN_ROW] * 8) - 1
-            waits = np.rint(o[_LIVE_WAITS_ROW] * 84)
-            value = np.rint(o[_FAN_WAITS_ROW] * 336)
+            shanten = np.rint(o[SHANTEN_ROW] * 8) - 1
+            waits = np.rint(o[LIVE_WAITS_ROW] * 84)
+            value = np.rint(o[FAN_WAITS_ROW] * 336)
             if shanten[a] != 0 or waits[a] <= 0:
                 continue
             ok = np.asarray(masks[i])[:34].astype(bool) & (o[:4].sum(axis=0) > 0)
@@ -247,18 +194,9 @@ class MortalEngine:
             invisible_obs = torch.as_tensor(np.stack(invisible_obs, axis=0), device=self.device)
         batch_size = obs.shape[0]
 
-        match self.version:
-            case 1:
-                mu, logsig = self.brain(obs, invisible_obs)
-                if self.stochastic_latent:
-                    latent = Normal(mu, logsig.exp() + 1e-6).sample()
-                else:
-                    latent = mu
-                q_out = self.dqn(latent, masks)
-            case 2 | 3 | 4 | 5:
-                phi = self.brain(obs)
-                q_out = self.dqn(phi, masks)
-    
+        phi = self.brain(obs)
+        q_out = self.dqn(phi, masks)
+
         if self.explore_rate > 0:
             is_greedy = torch.full((batch_size,), 1-self.explore_rate, device=self.device).bernoulli().to(torch.bool)
             # cast to float32: under AMP the probs are bfloat16 and can fail the

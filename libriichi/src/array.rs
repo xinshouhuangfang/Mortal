@@ -13,11 +13,6 @@ where
     }
 
     #[inline]
-    pub fn get(&self, row: usize, col: usize) -> T {
-        self.arr[row * COLS + col]
-    }
-
-    #[inline]
     pub const fn rows(&self) -> usize {
         self.arr.len() / COLS
     }

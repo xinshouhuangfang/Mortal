@@ -2,7 +2,8 @@ use crate::py_helper::add_submodule;
 
 use pyo3::prelude::*;
 
-pub const MAX_VERSION: u32 = 5;
+/// Older layouts (v1-v5) also had rows for rules that do not exist here.
+pub const OBS_VERSION: u32 = 6;
 
 pub const ACTION_SPACE: usize = 37 // discard | kan (choice)
                               + 1  // riichi
@@ -19,12 +20,8 @@ pub const GRP_SIZE: usize = 7;
 #[inline]
 pub const fn obs_shape(version: u32) -> (usize, usize) {
     match version {
-        1 => (938, 34),
-        2 => (942, 34),
-        3 => (934, 34),
-        4 => (508, 34),
-        5 => (512, 34),
-        _ => unreachable!(),
+        OBS_VERSION => (427, 34),
+        _ => panic!("unsupported obs version, see mortal/ppo/convert_v6.py"),
     }
 }
 
@@ -32,9 +29,8 @@ pub const fn obs_shape(version: u32) -> (usize, usize) {
 #[inline]
 pub const fn oracle_obs_shape(version: u32) -> (usize, usize) {
     match version {
-        1 => (211, 34),
-        2 | 3 | 4 | 5 => (217, 34),
-        _ => unreachable!(),
+        OBS_VERSION => (217, 34),
+        _ => panic!("unsupported obs version"),
     }
 }
 
@@ -46,7 +42,7 @@ pub(crate) fn register_module(
     let m = PyModule::new(py, "consts")?;
     m.add_function(wrap_pyfunction!(obs_shape, &m)?)?;
     m.add_function(wrap_pyfunction!(oracle_obs_shape, &m)?)?;
-    m.add("MAX_VERSION", MAX_VERSION)?;
+    m.add("OBS_VERSION", OBS_VERSION)?;
     m.add("ACTION_SPACE", ACTION_SPACE)?;
     m.add("GRP_SIZE", GRP_SIZE)?;
     add_submodule(py, prefix, super_mod, &m)

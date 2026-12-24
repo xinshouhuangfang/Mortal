@@ -63,7 +63,9 @@ deep reinforcement learning. Code is licensed AGPL-3.0-or-later.
 - Shipped model: `mortal/mortal.pth` = 96×24 **v5 feature PPO iter13**
   (built from big-batch iter6 with 4 extra per-tile input rows: v2 live
   ukeire/waits, post-discard shanten, fan-weighted waits, v2 best-discard
-  one-hot; obs shape 512×34). Greedy inference in `MortalEngine` applies
+  one-hot; trained on a 512×34 obs and since converted
+  losslessly to the v6 layout, 427×34; Python-side row indices live in
+  `mortal/obs_layout.py`). Greedy inference in `MortalEngine` applies
   rank-reflection symmetry TTA, then wait guard, pon guard and fan guard. Since the
   2026-12-24 rule fix (luxury seven pairs win, no kokushi) the released policy
   scores net +0.378 vs v2 on 40k seeds; earlier numbers used the old rules. On

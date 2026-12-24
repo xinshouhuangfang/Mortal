@@ -27,6 +27,7 @@ import numpy as np
 from libriichi.dataset import GameplayLoader
 from libriichi.algo import shanten
 from heuristic_v2 import HeuristicV2Engine, _hand_counts, _seen_counts
+from obs_layout import OBS_VERSION
 
 TILE_NAMES = (
     [f'{i}m' for i in range(1, 10)]
@@ -104,7 +105,7 @@ def main():
         stats['games'] += 1
         stats['net'] += net
 
-        loader = GameplayLoader(4, oracle=False, player_names=['human'],
+        loader = GameplayLoader(OBS_VERSION, oracle=False, player_names=['human'],
                                 trust_seed=False, always_include_kan_select=True,
                                 augmented=False)
         per = loader.load_gz_log_files([path])

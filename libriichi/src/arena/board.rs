@@ -485,21 +485,12 @@ impl BoardState {
                 idx += 3;
 
                 let n = state.shanten() as usize;
-                match version {
-                    1 => {
-                        arr.fill_rows(idx, n, 1.);
-                        idx += 6;
-                    }
-                    2 | 3 | 4 => {
-                        arr.fill(idx + n, 1.);
-                        idx += 7;
+                arr.fill(idx + n, 1.);
+                idx += 7;
 
-                        let v = n as f32 / 6.;
-                        arr.fill(idx, v);
-                        idx += 1;
-                    }
-                    _ => unreachable!(),
-                }
+                let v = n as f32 / 6.;
+                arr.fill(idx, v);
+                idx += 1;
 
                 state
                     .waits()
