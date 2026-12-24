@@ -1050,3 +1050,14 @@ v2/模型）。若在桌面运行 v12，需要重新 `cargo build --release -p l
 - 碰后改良：双碰类听牌 69% 碰后可多听（平均 3.7→6.1 张）；待牌相同时改良更多的
   一边 +0.080±0.070（排除对对胡）。
 - iter13 自对弈 3000 局：1 番 96.2%、2 番 2.5%、3 番 1.4%，平均 1.052 番，流局 8.0%。
+
+#### 训练脚本入库 `mortal/ppo/`（2026-12-24）
+
+- 由 `/tmp/opencode/selfplay_rl96_feat/` 整理而来：`train.py` 主循环、`generate.py`
+  生成对局、`dataset.py` 加载数据、`rewards.py` 买马归一化奖励、`evaluate.py` 评估。
+  运行：`cd mortal && ppo/iter13.sh`（需 `LD_LIBRARY_PATH` 含 libpython）。
+- 与旧脚本核对（6000 局、24.8 万状态）：加载结果逐字节相同，同随机种子训练一轮
+  权重差异为 0。
+- 两处有意改动：自对弈每局一副新牌山（`OneVsThree.self_play`；旧脚本同一副牌山
+  打 4 次，对棋力的影响尚未验证）；特征转 float16 改为多线程、不再重复解析牌谱。
+- 旧的 online / AWR 训练脚本和被否决的规则 AI 已删除，见 git 历史。

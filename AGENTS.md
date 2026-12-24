@@ -23,6 +23,9 @@ deep reinforcement learning. Code is licensed AGPL-3.0-or-later.
 - `mortal/` — **Python training/self-play engine**:
   - `engine.py`, `model.py`, `heuristic_v2.py`, `common.py`, `prelude.py`,
     `lr_scheduler.py`.
+  - `ppo/` — self-play PPO training (`python -m ppo.train` from `mortal/`;
+    `ppo/iter13.sh` has the released settings). Configured by `SP_*` environment
+    variables, not by `config.toml`; outputs go to `runs/ppo` (git-ignored).
   - `config.py` / `config.example.toml` — config is TOML; path from env
     `MORTAL_CFG` (default `config.toml`); `device` value `auto` is resolved by
     `MORTAL_DEVICE` env or torch availability.

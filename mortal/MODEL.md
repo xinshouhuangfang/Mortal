@@ -120,7 +120,8 @@ pon guard 之后：已听牌时，若另一张切牌的平均番数至少高 0.5
 注：arena 每个 seed 的 4 局共享同一副牌，不是独立样本；置信区间按 seed
 聚类 bootstrap。杠点数会让非和牌者净分为正，所以胜率必须用 arena 返回的
 `winner` 统计，不能用净分符号。
-训练脚本与中间 checkpoint 位于 `/tmp/opencode/selfplay_rl96_feat/`（不在仓库里），
+训练脚本为 `mortal/ppo/`（iter13 的参数见 `ppo/iter13.sh`）；中间 checkpoint 位于
+`/tmp/opencode/selfplay_rl96_feat/`（不在仓库里），
 最终发布 checkpoint 为 `iter13.pth`。`config.toml` 为 96/24、version=5；`libriichi.so` 需用当前 Rust 源码重新构建（新增 `obs_shape(5)=(512,34)`）。
 
 ## 对局

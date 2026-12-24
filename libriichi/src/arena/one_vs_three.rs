@@ -83,6 +83,32 @@ impl OneVsThree {
         })
     }
 
+    /// All four seats are played by `engine`, one game per seed. Returns the same
+    /// as `py_vs_py_result`.
+    pub fn self_play(
+        &self,
+        engine: PyObject,
+        seed_start: (u64, u64),
+        seed_count: u64,
+        py: Python<'_>,
+    ) -> Result<Vec<(Option<u8>, [i32; 4])>> {
+        let engine_ref = engine.clone_ref(py);
+        py.allow_threads(move || {
+            let results = self.run_batch_with_layout(
+                |player_ids| new_py_agent(engine, player_ids),
+                |player_ids| new_py_agent(engine_ref, player_ids),
+                seed_start,
+                seed_count,
+                1,
+                &[[0, 0, 0, 0]],
+            )?;
+            Ok(results
+                .iter()
+                .map(|r| (r.winner, r.scores.map(|s| s - 25000)))
+                .collect())
+        })
+    }
+
     /// Runs a single game with the challenger at seat 0 and returns
     /// `(net deltas, winner)`. Intended for counterfactual / search experiments.
     pub fn py_vs_py_single(
