@@ -52,6 +52,8 @@ COLOR_HAND_BORDER = '#4d8266'  # 手牌托盘边框
 COLOR_INFO = '#e8f2ec'         # 姓名/信息文字
 HL_BG = '#ff6d00'              # 待碰/杠/荣的牌高亮底色（光晕）
 HL_COLOR = '#ff6d00'           # 待碰/杠/荣的牌高亮边框
+HAND_HOVER_SCALE = 1.15        # 自家手牌 hover 放大系数
+HAND_HOVER_COLOR = '#ffd54f'   # 自家手牌 hover 边框色
 BTN_BG = '#33453c'       # 动作按钮底色（统一深灰绿）
 BTN_HOVER = '#465c51'    # 动作按钮 hover
 BTN_FG = '#e8f2ec'       # 动作按钮文字
@@ -521,6 +523,21 @@ class HumanGuiApp:
         else:
             print(f'[gui] 双击 {tile} 被忽略:can_discard={can_discard} in_hand={in_hand}', file=sys.stderr)
 
+    def _hand_hover(self, lab, tile, entering):
+        """自家手牌切牌时的 hover 动效：可弃牌时，悬停的牌放大并加亮边框。"""
+        if self.state is None or not self.state['cans'].get('can_discard', False):
+            return
+        if entering:
+            img = self.images.get(tile, scale=HAND_TILE_SCALE * HAND_HOVER_SCALE)
+            lab.config(image=img, highlightthickness=3,
+                       highlightbackground=HAND_HOVER_COLOR,
+                       highlightcolor=HAND_HOVER_COLOR)
+            lab.image = img
+        else:
+            img = self.images.get(tile, scale=HAND_TILE_SCALE)
+            lab.config(image=img, highlightthickness=0)
+            lab.image = img
+
     def on_close(self):
         self._closed = True
         # unblock a pending react_state if the game is still running
@@ -674,6 +691,8 @@ class HumanGuiApp:
             lab.config(image=img)
             lab.image = img
             lab.bind('<Double-Button-1>', lambda e, t=tile: self.on_tile_discard(t))
+            lab.bind('<Enter>', lambda e, l=lab, t=tile: self._hand_hover(l, t, True))
+            lab.bind('<Leave>', lambda e, l=lab, t=tile: self._hand_hover(l, t, False))
             lab.grid(row=0, column=col)
             action['hand'].append(lab)
             col += 1
@@ -687,6 +706,8 @@ class HumanGuiApp:
             lab.config(image=img)
             lab.image = img
             lab.bind('<Double-Button-1>', lambda e, t=drawn: self.on_tile_discard(drawn))
+            lab.bind('<Enter>', lambda e, l=lab, t=drawn: self._hand_hover(l, t, True))
+            lab.bind('<Leave>', lambda e, l=lab, t=drawn: self._hand_hover(l, t, False))
             lab.grid(row=0, column=col)
             action['hand'].append(lab)
 
