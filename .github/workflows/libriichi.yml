@@ -67,7 +67,6 @@ jobs:
       - name: Run tests
         run: |
           cargo test --workspace --no-default-features --features flate2/zlib -- --nocapture
-          cargo test --workspace --no-default-features --features flate2/zlib,sp_reproduce_cpp_ver -- --nocapture
           cargo test -p libriichi --no-default-features --benches
 
       - name: Run build
@@ -79,5 +78,5 @@ jobs:
       - name: Check artifact
         run: |
           cd target/debug
-          ldd libriichi.so stat validate_logs exe-wrapper
+          ldd libriichi.so stat exe-wrapper
           python -c 'import libriichi'

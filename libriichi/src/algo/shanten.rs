@@ -2,7 +2,6 @@
 //!
 //! Source: <https://github.com/tomohxx/shanten-number-calculator/>
 
-use crate::tuz;
 use std::io::prelude::*;
 use std::sync::LazyLock;
 
@@ -105,26 +104,6 @@ pub fn calc_normal(tiles: &[u8; 34], len_div3: u8) -> i8 {
 pub fn calc_chitoi(tiles: &[u8; 34]) -> i8 {
     let pairs: u8 = tiles.iter().map(|&c| c / 2).sum();
     6 - pairs as i8
-}
-
-#[must_use]
-pub fn calc_kokushi(tiles: &[u8; 34]) -> i8 {
-    let mut pairs = 0;
-    let mut kinds = 0;
-
-    tuz![1m, 9m, 1p, 9p, 1s, 9s, E, S, W, N, P, F, C]
-        .iter()
-        .map(|&i| tiles[i])
-        .filter(|&c| c > 0)
-        .for_each(|c| {
-            kinds += 1;
-            if c >= 2 {
-                pairs += 1;
-            }
-        });
-
-    let redunct = (pairs > 0) as i8;
-    14 - kinds - redunct - 1
 }
 
 /// Local rules: kokushi is not a winning hand, so it is not considered.

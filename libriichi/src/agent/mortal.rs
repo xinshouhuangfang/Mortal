@@ -20,7 +20,6 @@ pub struct MortalBatchAgent {
     is_oracle: bool,
     version: u32,
     enable_quick_eval: bool,
-    enable_rule_based_agari_guard: bool,
     name: String,
     player_ids: Vec<u8>,
 
@@ -50,7 +49,7 @@ impl MortalBatchAgent {
     pub fn new(engine: PyObject, player_ids: &[u8]) -> Result<Self> {
         ensure!(player_ids.iter().all(|&id| matches!(id, 0..=3)));
 
-        let (name, is_oracle, version, enable_quick_eval, enable_rule_based_agari_guard) =
+        let (name, is_oracle, version, enable_quick_eval) =
             Python::with_gil(|py| {
                 let obj = engine.bind_borrowed(py);
                 ensure!(
@@ -62,15 +61,7 @@ impl MortalBatchAgent {
                 let is_oracle = obj.getattr("is_oracle")?.extract()?;
                 let version = obj.getattr("version")?.extract()?;
                 let enable_quick_eval = obj.getattr("enable_quick_eval")?.extract()?;
-                let enable_rule_based_agari_guard =
-                    obj.getattr("enable_rule_based_agari_guard")?.extract()?;
-                Ok((
-                    name,
-                    is_oracle,
-                    version,
-                    enable_quick_eval,
-                    enable_rule_based_agari_guard,
-                ))
+                Ok((name, is_oracle, version, enable_quick_eval))
             })?;
 
         let size = player_ids.len();
@@ -92,7 +83,6 @@ impl MortalBatchAgent {
             is_oracle,
             version,
             enable_quick_eval,
-            enable_rule_based_agari_guard,
             name,
             player_ids: player_ids.to_vec(),
 
@@ -315,24 +305,7 @@ impl BatchAgent for MortalBatchAgent {
         let actor = self.player_ids[index];
         let cans = state.last_cans();
 
-        let orig_action = self.actions[action_idx];
-        let action =
-            if self.enable_rule_based_agari_guard && orig_action == 43 && !state.rule_based_agari()
-            {
-                // The engine wants agari, but the rule-based engine is against
-                // it. In rule-based agari guard mode, it will force to execute
-                // the best alternative option other than agari.
-                let mut q_values = self.q_values[action_idx];
-                q_values[43] = f32::MIN;
-                q_values
-                    .iter()
-                    .enumerate()
-                    .max_by(|(_, l), (_, r)| l.total_cmp(r))
-                    .unwrap()
-                    .0
-            } else {
-                orig_action
-            };
+        let action = self.actions[action_idx];
 
         let event = match action {
             0..=36 => {

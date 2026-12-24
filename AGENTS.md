@@ -17,8 +17,7 @@ deep reinforcement learning. Code is licensed AGPL-3.0-or-later.
   Python module via **PyO3 0.25** (crate-type `cdylib` + `rlib`). Builds the
   compiled game/dataset backend. Deps: `boomphf`, `ndarray`, `numpy`, `rayon`.
   Edition 2024. Build script uses `pyo3-build-config`.
-  Features: `default = ["pymod", "mimalloc"]`, plus `abi3` and
-  `sp_reproduce_cpp_ver`.
+  Features: `default = ["pymod", "mimalloc"]`, plus `abi3`.
 - `exe-wrapper/` — small wrapper crate (likely the distributed engine binary).
 - `play/` — an interactive/serving crate for playing against the AI.
 - `mortal/` — **Python training/self-play engine**:
@@ -47,7 +46,7 @@ deep reinforcement learning. Code is licensed AGPL-3.0-or-later.
 - `cargo build -p libriichi --lib` — build/check the core crate (Python
   extension module `libriichi.so`; needs pyo3 env).
 - `cargo build -p libriichi --bins --no-default-features` — build the
-  standalone binaries (`stat`, `validate_logs`). Do NOT enable the default
+  standalone binary (`stat`). Do NOT enable the default
   `pymod` feature here, or they fail to link against libpython.
 - Python engine: invoked via the `mortal/` scripts (e.g. `mortal/train.py`),
   picking config through `MORTAL_CFG`.

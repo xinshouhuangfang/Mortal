@@ -2,12 +2,9 @@ use super::{PlayerState};
 use crate::algo::agari::AgariCalculator;
 use crate::algo::point::Point;
 use crate::algo::shanten;
-use crate::tile::Tile;
-use crate::vec_ops::vec_add_assign;
-use crate::{must_tile, t, tuz};
+use crate::tuz;
 
-use anyhow::{Context, Result, ensure};
-use tinyvec::array_vec;
+use anyhow::{Result, ensure};
 
 impl PlayerState {
     /// Used by `BoardState` to check if a player is making 4 kans on his own.
@@ -195,185 +192,12 @@ impl PlayerState {
         ret
     }
 
-    #[inline]
-    #[must_use]
-    pub fn yaokyuu_kind_count(&self) -> u8 {
-        tuz![1m, 9m, 1p, 9p, 1s, 9s, E, S, W, N, P, F, C]
-            .iter()
-            .map(|&i| self.tehai[i].min(1))
-            .sum()
-    }
-
-    #[inline]
-    #[must_use]
-    pub fn rule_based_ryukyoku(&self) -> bool {
-        if !self.last_cans.can_ryukyoku {
-            return false;
-        }
-        self.rule_based_ryukyoku_slow()
-    }
-
-    fn rule_based_ryukyoku_slow(&self) -> bool {
-        // Do not ryukyoku if the hand is already <= 2 shanten.
-        if shanten::calc_all(&self.tehai, self.tehai_len_div3) <= 2 {
-            return false;
-        }
-
-        // Ryukyoku if we are in the west round, because we usually don't need a
-        // big hand to win.
-        if self.bakaze == t!(W) {
-            return true;
-        }
-
-        if self.is_all_last {
-            // Ryukyoku if it is all-last and we are oya or we are not the last,
-            // because it is hard to decide whether it is appropriate to not
-            // ryukyoku.
-            if self.oya == 0 || self.rank < 3 {
-                return true;
-            }
-
-            // At all-last, we are the last and we are not oya. If even a
-            // haneman tsumo cannot let us avoid the last, then do not ryukyoku.
-            let mut scores = [-3000 - self.honba as i32 * 300; 4];
-            scores[0] = 12000 + self.kyotaku as i32 * 1000 + self.honba as i32 * 300;
-            scores[self.oya as usize] = -6000 - self.honba as i32 * 300;
-            vec_add_assign(&mut scores, &self.scores);
-            return self.get_rank(scores) < 3;
-        }
-
-        // Do not ryukyoku if we have >= 10 yaokyuu tiles.
-        if self.yaokyuu_kind_count() >= 10 {
-            return false;
-        }
-
-        // Do not ryukyoku if we have all the jihai kinds.
-        if self.tehai[3 * 9..].iter().all(|&c| c > 0) {
-            return false;
-        }
-
-        // Ryukyoku otherwise.
-        true
-    }
-
-    #[inline]
-    #[must_use]
-    pub fn rule_based_agari(&self) -> bool {
-        if !self.last_cans.can_agari() {
-            return false;
-        }
-        self.rule_based_agari_slow(
-            self.last_cans.can_ron_agari,
-            self.rel(self.last_cans.target_actor),
-        )
-    }
-
-    fn rule_based_agari_slow(&self, is_ron: bool, target_rel: usize) -> bool {
-        // Agari if it is not yet all-last, or we are oya ourselves, or we are
-        // not the last place at all.
-        if !self.is_all_last || self.oya == 0 || self.rank < 3 {
-            return true;
-        }
-
-        if self.bakaze == t!(W) {
-            // Agari if we are in the west round but it is not yet the real
-            // all-last (W4).
-            if self.kyoku < 3 {
-                return true;
-            }
-        } else if self.scores.iter().all(|&s| s < 30000) {
-            // Agari if 西入 is possible. Note that this condition is sound but
-            // not complete.
-            return true;
-        }
-
-        // Calculate the max theoretical score we can achieve through this agari.
-        let max_win_point = if self.riichi_accepted[0] {
-            let mut tehai_full = self.tehai;
-            for t in &self.ankan_overview[0] {
-                tehai_full[t.as_usize()] += 4;
-            }
-
-            let mut tehai_ordered_by_count: Vec<_> = tehai_full
-                .iter()
-                .enumerate()
-                .filter(|&(_, &c)| c > 0)
-                .collect();
-            tehai_ordered_by_count.sort_unstable_by(|(_, l), (_, r)| r.cmp(l));
-
-            // Try possible uradoras one by one, starting from the most valuable one
-            let mut tiles_seen = self.tiles_seen;
-            let mut ura_indicators = array_vec!([_; 5]);
-            'outer: for (t, _) in tehai_ordered_by_count {
-                let ura_ind = must_tile!(t).prev();
-                loop {
-                    if ura_indicators.len() >= self.dora_indicators.len() {
-                        // Break out of all loops.
-                        break 'outer;
-                    }
-                    if tiles_seen[ura_ind.as_usize()] >= 4 {
-                        // Try the next most-valuable possible uradora.
-                        continue 'outer;
-                    }
-                    ura_indicators.push(ura_ind);
-                    tiles_seen[ura_ind.as_usize()] += 1;
-                }
-            }
-
-            // `unwrap` is safe because there is a condition guard in
-            // `rule_based_agari`.
-            self.agari_points(is_ron, &ura_indicators).unwrap()
-        } else {
-            // ditto
-            self.agari_points(is_ron, &[]).unwrap()
-        };
-
-        // Calculate the best post-hora situation for us.
-        let mut exp_scores = self.scores;
-        if is_ron {
-            exp_scores[0] +=
-                max_win_point.ron + self.kyotaku as i32 * 1000 + self.honba as i32 * 300;
-            exp_scores[target_rel] -= max_win_point.ron + self.honba as i32 * 300;
-        } else {
-            // The player must be ko here.
-            exp_scores[0] += max_win_point.tsumo_total()
-                + self.kyotaku as i32 * 1000
-                + self.honba as i32 * 300;
-            exp_scores
-                .iter_mut()
-                .enumerate()
-                .skip(1)
-                .for_each(|(idx, s)| {
-                    if idx as u8 == self.oya {
-                        *s -= max_win_point.tsumo_oya + self.honba as i32 * 100;
-                    } else {
-                        *s -= max_win_point.tsumo_ko + self.honba as i32 * 100;
-                    }
-                });
-        }
-
-        // The prerequisite `!(self.bakaze == t!(W) && self.kyoku == 3)` has
-        // already been checked at the beginning.
-        //
-        // Agari if 西入 or keeping 西入 is possible. This condition is sound
-        // and complete.
-        if exp_scores.iter().all(|&s| s < 30000) {
-            return true;
-        }
-
-        // Agari if the best post-hora situation in theory will make us avoid
-        // taking the last place.
-        self.get_rank(exp_scores) < 3
-    }
-
     /// Err is returned if the hand cannot agari, or cannot retrieve the winning
     /// tile.
     ///
     /// This function should be called immediately, otherwise the state may
     /// change.
-    ///
-    /// `ura_indicators` is used only when the actor has an accepted riichi.
-    pub fn agari_points(&self, is_ron: bool, _ura_indicators: &[Tile]) -> Result<Point> {
+    pub fn agari_points(&self, is_ron: bool) -> Result<Point> {
         ensure!(
             is_ron && self.last_cans.can_ron_agari || self.last_cans.can_tsumo_agari,
             "cannot agari"
@@ -381,7 +205,7 @@ impl PlayerState {
 
         // Local rules: fan is determined by the hand pattern only; the horse
         // multiplier is applied later by the arena.
-        return Ok(Point::simple(self.local_fan(is_ron)));
+        Ok(Point::simple(self.local_fan(is_ron)))
     }
 
     /// Local-rules fan count of the current (winning) hand.
@@ -399,91 +223,6 @@ impl PlayerState {
             .collect();
         let ankans: Vec<u8> = self.ankan_overview[0].iter().map(|t| t.as_u8()).collect();
         crate::algo::fan::local_fan(&counts, &fuuro, &ankans)
-    }
-
-    /// Kept for reference: the standard riichi scoring path is dead under the
-    /// current local rules.
-    #[allow(dead_code)]
-    fn standard_agari_points(&self, is_ron: bool, ura_indicators: &[Tile]) -> Result<Point> {
-        // Here, 天和 and 地和 are handled individually as special cases, and
-        // there is no multi yakuman for these two.
-        if !is_ron && self.can_w_riichi {
-            return Ok(Point::yakuman(self.oya == 0, 1));
-        }
-
-        let winning_tile = if is_ron {
-            self.last_kawa_tile
-        } else {
-            self.last_self_tsumo
-        }
-        .context("cannot find the winning tile")?;
-
-        let additional_hans = if is_ron {
-            [
-                self.riichi_accepted[0],       // 立直
-                self.is_w_riichi,              // 両立直
-                self.at_ippatsu,               // 一发
-                self.tiles_left == 0,          // 河底撈魚
-                self.chankan_chance.is_some(), // 槍槓
-            ]
-            .iter()
-            .filter(|&&b| b)
-            .count() as u8
-        } else {
-            [
-                self.riichi_accepted[0],                  // 立直
-                self.is_w_riichi,                         // 両立直
-                self.at_ippatsu,                          // 一发
-                self.is_menzen,                           // 門前清自摸和
-                self.tiles_left == 0 && !self.at_rinshan, // 海底摸月
-                self.at_rinshan,                          // 嶺上開花
-            ]
-            .iter()
-            .filter(|&&b| b)
-            .count() as u8
-        };
-
-        let mut tehai = self.tehai;
-        let mut final_doras_owned = self.doras_owned[0];
-        if is_ron {
-            let tid = winning_tile.as_usize();
-            tehai[tid] += 1;
-            final_doras_owned += self.dora_factor[tid];
-            if winning_tile.is_aka() {
-                final_doras_owned += 1;
-            };
-        }
-        if self.riichi_accepted[0] {
-            final_doras_owned += ura_indicators
-                .iter()
-                .map(|&ura| {
-                    let next = ura.next();
-                    let mut count = tehai[next.as_usize()];
-                    if self.ankan_overview[0].contains(&next) {
-                        count += 4;
-                    }
-                    count
-                })
-                .sum::<u8>();
-        }
-
-        let agari_calc = AgariCalculator {
-            tehai: &tehai,
-            is_menzen: self.is_menzen,
-            chis: &self.chis,
-            pons: &self.pons,
-            minkans: &self.minkans,
-            ankans: &self.ankans,
-            bakaze: self.bakaze.as_u8(),
-            jikaze: self.jikaze.as_u8(),
-            winning_tile: winning_tile.as_u8(),
-            is_ron,
-        };
-        let agari = agari_calc
-            .agari(additional_hans, final_doras_owned)
-            .context("not a hora hand")?;
-
-        Ok(agari.point(self.oya == 0))
     }
 
     /// Calculate the actual shanten at this point. Unlike `self.shanten`, this

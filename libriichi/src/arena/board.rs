@@ -247,15 +247,12 @@ impl BoardState {
             }
         }
 
-        // 本地规则：无里宝牌，结算时始终传空 `ura_indicators`。由于
-        // `agari_points` 对外保留短路（宝牌番恒 0），此参数不影响算分。
-        let ura_indicators: Vec<Tile> = vec![];
         let points = reactions
             .iter()
             .map(|ev| match ev.event {
                 Event::Hora { actor, .. } => {
                     let point =
-                        self.player_states[actor as usize].agari_points(is_ron, &ura_indicators);
+                        self.player_states[actor as usize].agari_points(is_ron);
                     Some(point).transpose()
                 }
                 _ => Ok(None),
@@ -323,17 +320,12 @@ impl BoardState {
         }
 
         vec_add_assign(&mut self.kyoku_deltas, &deltas);
-        let ura_markers = if self.player_states[single_actor as usize].self_riichi_accepted() {
-            ura_indicators
-        } else {
-            Default::default()
-        };
 
         let hora = Event::Hora {
             actor: single_actor,
             target: single_target,
             deltas: Some(deltas),
-            ura_markers: Some(ura_markers),
+            ura_markers: Some(vec![]),
         };
         self.add_log_no_meta(hora);
         // No need to broadcast

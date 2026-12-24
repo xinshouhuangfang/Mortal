@@ -1,11 +1,10 @@
 //! This module includes essential mahjong algorithms including agari, shanten,
-//! single-player calculators and score lookups.
+//! fan and score lookups.
 
 pub mod agari;
 pub(crate) mod fan;
 pub mod point;
 pub mod shanten;
-pub mod sp;
 
 use crate::py_helper::add_submodule;
 
