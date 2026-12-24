@@ -99,19 +99,12 @@ pub fn calc_normal(tiles: &[u8; 34], len_div3: u8) -> i8 {
     (ret[5 + len_div3] as i8) - 1
 }
 
+/// Local rules: a quad kept in hand counts as two pairs (豪华七对), so there is
+/// no requirement on the number of distinct tiles.
 #[must_use]
 pub fn calc_chitoi(tiles: &[u8; 34]) -> i8 {
-    let mut pairs = 0;
-    let mut kinds = 0;
-    tiles.iter().filter(|&&c| c > 0).for_each(|&c| {
-        kinds += 1;
-        if c >= 2 {
-            pairs += 1;
-        }
-    });
-
-    let redunct = 7_u8.saturating_sub(kinds) as i8;
-    7 - pairs + redunct - 1
+    let pairs: u8 = tiles.iter().map(|&c| c / 2).sum();
+    6 - pairs as i8
 }
 
 #[must_use]
@@ -134,18 +127,14 @@ pub fn calc_kokushi(tiles: &[u8; 34]) -> i8 {
     14 - kinds - redunct - 1
 }
 
+/// Local rules: kokushi is not a winning hand, so it is not considered.
 #[must_use]
 pub fn calc_all(tiles: &[u8; 34], len_div3: u8) -> i8 {
-    let mut shanten = calc_normal(tiles, len_div3);
+    let shanten = calc_normal(tiles, len_div3);
     if shanten <= 0 || len_div3 < 4 {
-        return shanten;
-    }
-
-    shanten = shanten.min(calc_chitoi(tiles));
-    if shanten > 0 {
-        shanten.min(calc_kokushi(tiles))
-    } else {
         shanten
+    } else {
+        shanten.min(calc_chitoi(tiles))
     }
 }
 
@@ -169,11 +158,11 @@ mod test {
         let tehai = hand("7z").unwrap();
         assert_eq!(calc_all(&tehai, 0), 0);
         let tehai = hand("15559m 19p 19s 1234z").unwrap();
-        assert_eq!(calc_all(&tehai, 4), 3);
+        assert_eq!(calc_all(&tehai, 4), 5);
         let tehai = hand("9999m 6677p 88s 355z").unwrap();
-        assert_eq!(calc_all(&tehai, 4), 2);
+        assert_eq!(calc_all(&tehai, 4), 0);
         let tehai = hand("19m 19p 159s 123456z").unwrap();
-        assert_eq!(calc_all(&tehai, 4), 1);
+        assert_eq!(calc_all(&tehai, 4), 6);
     }
 
     #[test]
@@ -198,5 +187,25 @@ mod test {
         assert_eq!(calc_all(&tehai, 0), 0);
         let tehai = hand("55m").unwrap();
         assert_eq!(calc_all(&tehai, 0), -1);
+    }
+
+    #[test]
+    fn local_seven_pairs() {
+        let tehai = hand("1111m 5599m 22p 77s 1z").unwrap();
+        assert_eq!(calc_all(&tehai, 4), 0);
+        let tehai = hand("1111m 5599m 22p 77s 11z").unwrap();
+        assert_eq!(calc_all(&tehai, 4), -1);
+        let tehai = hand("1111m 5555p 22p 77s 11z").unwrap();
+        assert_eq!(calc_all(&tehai, 4), -1);
+        let tehai = hand("111m 5599m 22p 77s 11z").unwrap();
+        assert_eq!(calc_all(&tehai, 4), 0);
+        let tehai = hand("1155m 99m 22p 77s 1177z").unwrap();
+        assert_eq!(calc_all(&tehai, 4), -1);
+    }
+
+    #[test]
+    fn local_no_kokushi() {
+        let tehai = hand("19m 19p 19s 12345677z").unwrap();
+        assert!(calc_all(&tehai, 4) > 0);
     }
 }
