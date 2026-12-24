@@ -1,4 +1,4 @@
-# 当前模型（96×24 v5 贵价特征 PPO iter13 + 秩反射对称 TTA + wait guard + pon guard）
+# 当前模型（96×24 v5 贵价特征 PPO iter13 + 秩反射对称 TTA + wait guard + pon guard + fan guard）
 
 - 文件：`mortal/mortal.pth`（Git LFS）
 - 架构：96 通道 × 24 残差块（约 **2.91M 参数**），观测 `v5`（512×34：原 508 行 + 4 行贵价特征）
@@ -108,6 +108,14 @@
 强制改为碰（41）；随后切牌仍由模型与 wait guard 处理。训练采样用的
 `SamplingEngine` 覆盖了 `react_batch`，不受此规则影响。40,000 seeds 新电池
 配对验证净分 +0.0581 [+0.0451,+0.0708]、自摸率 +0.48pp [+0.40,+0.57]。
+
+### 推理 fan guard
+
+`wait guard` 只看张数，会放弃对对胡等高番听牌。fan guard 排在 wait guard 和
+pon guard 之后：已听牌时，若另一张切牌的平均番数至少高 0.5，且“有效待牌 × 番数”
+高出 5% 以上，则改切该牌。数值取自 v5 特征行 508/509/510，仅 version 5 的 greedy
+推理启用（`enable_fan_guard`）。新规则下 40,000 seeds 配对净分
++0.0128 ± 0.0065、自摸率 −0.12 ± 0.03pp（用少量和牌率换更大的牌）。
 
 注：arena 每个 seed 的 4 局共享同一副牌，不是独立样本；置信区间按 seed
 聚类 bootstrap。杠点数会让非和牌者净分为正，所以胜率必须用 arena 返回的

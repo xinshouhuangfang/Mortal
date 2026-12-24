@@ -13,6 +13,12 @@ _REFLECT_PERM = np.array(
     dtype=np.int64,
 )
 
+# v5 观测中的行号，见 `libriichi/src/state/obs_repr.rs`
+_KAN_SELECT_ROW = 494
+_LIVE_WAITS_ROW = 508
+_SHANTEN_ROW = 509
+_FAN_WAITS_ROW = 510
+
 class MortalEngine:
     def __init__(
         self,
@@ -30,6 +36,7 @@ class MortalEngine:
         enable_wait_guard = True,
         enable_reflection_tta = True,
         enable_pon_guard = True,
+        enable_fan_guard = True,
     ):
         self.engine_type = 'mortal'
         self.device = device or torch.device('cpu')
@@ -48,6 +55,7 @@ class MortalEngine:
         self.enable_wait_guard = enable_wait_guard
         self.enable_reflection_tta = enable_reflection_tta
         self.enable_pon_guard = enable_pon_guard
+        self.enable_fan_guard = enable_fan_guard
 
     def react_batch(self, obs, masks, invisible_obs):
         try:
@@ -67,6 +75,8 @@ class MortalEngine:
                 self._apply_wait_guard(obs, masks, actions)
             if self.enable_pon_guard and self.explore_rate == 0:
                 self._apply_pon_guard(obs, masks, actions, margin=1)
+            if self.enable_fan_guard and self.version == 5 and self.explore_rate == 0:
+                self._apply_fan_guard(obs, masks, actions)
             return actions, q_out, masks_out, is_greedy
         except Exception as ex:
             raise Exception(f'{ex}\n{traceback.format_exc()}')
@@ -187,6 +197,27 @@ class MortalEngine:
                     best = lw
             if best >= 0 and best - lw0 >= margin:
                 actions[i] = 41
+
+    def _apply_fan_guard(self, obs, masks, actions):
+        # 听牌时若另一种听法的平均番数至少高 0.5，且“张数×番数”高出 5% 以上，
+        # 则改切高番听牌。三项数值直接取自 v5 特征行。
+        for i, a in enumerate(actions):
+            if a >= 34:
+                continue
+            o = np.asarray(obs[i])
+            if o[_KAN_SELECT_ROW, 0] > 0.5:
+                continue
+            shanten = np.rint(o[_SHANTEN_ROW] * 8) - 1
+            waits = np.rint(o[_LIVE_WAITS_ROW] * 84)
+            value = np.rint(o[_FAN_WAITS_ROW] * 336)
+            if shanten[a] != 0 or waits[a] <= 0:
+                continue
+            ok = np.asarray(masks[i])[:34].astype(bool) & (o[:4].sum(axis=0) > 0)
+            ok &= (shanten == 0) & (waits > 0)
+            ok &= value / np.maximum(waits, 1) >= value[a] / waits[a] + 0.5
+            ok &= value > 1.05 * value[a]
+            if ok.any():
+                actions[i] = int(np.where(ok, value, -1).argmax())
 
     def _react_batch(self, obs, masks, invisible_obs):
         obs = torch.as_tensor(np.stack(obs, axis=0), device=self.device)

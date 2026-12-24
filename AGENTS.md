@@ -61,8 +61,10 @@ deep reinforcement learning. Code is licensed AGPL-3.0-or-later.
   (built from big-batch iter6 with 4 extra per-tile input rows: v2 live
   ukeire/waits, post-discard shanten, fan-weighted waits, v2 best-discard
   one-hot; obs shape 512×34). Greedy inference in `MortalEngine` applies
-  rank-reflection symmetry TTA, then wait guard, then pon guard. On 40k fresh
-  seeds iter13 reaches self-draw 25.11% and net +0.4169 vs v2; iter13 adds net
+  rank-reflection symmetry TTA, then wait guard, pon guard and fan guard. Since the
+  2026-12-24 rule fix (luxury seven pairs win, no kokushi) the released policy
+  scores net +0.378 vs v2 on 40k seeds; earlier numbers used the old rules. On
+  40k old-rule seeds iter13 reaches self-draw 25.11% and net +0.4169 vs v2; iter13 adds net
   +0.0269 and self-draw +0.17pp over v5 iter8. It significantly beats
   `mortal/heuristic_v2.py` (see `HANDOFF.md`).
 - Evaluation must use a fixed seed battery and cluster the bootstrap by seed;
