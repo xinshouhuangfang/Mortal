@@ -18,6 +18,7 @@ _KAN_SELECT_ROW = 494
 _LIVE_WAITS_ROW = 508
 _SHANTEN_ROW = 509
 _FAN_WAITS_ROW = 510
+_V2_DISCARD_ROW = 511
 
 class MortalEngine:
     def __init__(
@@ -110,6 +111,10 @@ class MortalEngine:
         return actions, q_avg.tolist(), masks_out[:bsz], is_greedy[:bsz]
 
     def _apply_wait_guard(self, obs, masks, actions, margin=2):
+        if self.version == 5:
+            self._apply_wait_guard_v5(obs, actions, margin)
+            return
+
         from libriichi.algo import shanten
         from heuristic_v2 import best_discard_v2, TILES_SEEN_ROW
 
@@ -147,6 +152,22 @@ class MortalEngine:
                 return total
             if live_waits(cv) - live_waits(c2) >= margin:
                 actions[i] = int(vt)
+
+    def _apply_wait_guard_v5(self, obs, actions, margin):
+        # 与通用版本等价，但向听、有效待牌和 v2 切牌直接取自 v5 特征行。
+        for i, a in enumerate(actions):
+            if a >= 34:
+                continue
+            o = obs[i]
+            if o[_KAN_SELECT_ROW, 0] > 0.5 or not o[_V2_DISCARD_ROW].any():
+                continue
+            vt = int(o[_V2_DISCARD_ROW].argmax())
+            if vt == a or o[0, a] <= 0:
+                continue
+            if round(o[_SHANTEN_ROW, a] * 8) != 1 or round(o[_SHANTEN_ROW, vt] * 8) != 1:
+                continue
+            if round((o[_LIVE_WAITS_ROW, vt] - o[_LIVE_WAITS_ROW, a]) * 84) >= margin:
+                actions[i] = vt
 
     def _apply_pon_guard(self, obs, masks, actions, margin=1):
         from libriichi.algo import shanten
