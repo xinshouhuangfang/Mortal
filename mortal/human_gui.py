@@ -42,6 +42,21 @@ RIVER_ROWS = 3
 RIVER_GRID_ROWS = RIVER_ROWS + 1
 RIVER_COLUMNS = 7
 
+# ---- 视觉主题（深绿毛毡麻将桌）----
+COLOR_BG = '#1b3a2a'           # 窗口/桌面背景
+COLOR_TABLE = '#275440'        # 中央牌桌与明牌区底色
+COLOR_RIVER = '#204735'        # 牌河槽底色（略深，形成凹槽感）
+COLOR_BORDER = '#0e2419'       # 牌桌/牌河边框
+COLOR_HAND_BG = '#122a1c'      # 手牌托盘底色
+COLOR_HAND_BORDER = '#4d8266'  # 手牌托盘边框
+COLOR_INFO = '#e8f2ec'         # 姓名/信息文字
+HL_BG = '#ff6d00'              # 待碰/杠/荣的牌高亮底色（光晕）
+HL_COLOR = '#ff6d00'           # 待碰/杠/荣的牌高亮边框
+BTN_BG = '#33453c'       # 动作按钮底色（统一深灰绿）
+BTN_HOVER = '#465c51'    # 动作按钮 hover
+BTN_FG = '#e8f2ec'       # 动作按钮文字
+BTN_PANEL_H = 36         # 按钮面板固定高度（手牌右上角，避免手牌跳动）
+
 
 def meld_grid_cell(pos, col, n_cells):
     """把某家副露条（其自身视角的从左到右第 col 格）映射到屏幕 (row, col)。
@@ -210,11 +225,13 @@ class HumanGuiApp:
         self._closed = False
 
         root.title('人类 vs Mortal AI')
+        root.configure(bg=COLOR_BG)
         root.protocol('WM_DELETE_WINDOW', self.on_close)
 
-        self.top_info = tk.Label(root, text='', font=('TkDefaultFont', 12, 'bold'))
+        self.top_info = tk.Label(root, text='', font=('TkDefaultFont', 12, 'bold'),
+                                 bg=COLOR_BG, fg=COLOR_INFO)
 
-        self.board = tk.Frame(root)
+        self.board = tk.Frame(root, bg=COLOR_BG)
         self.board.pack(fill=tk.BOTH, expand=True)
         self.board.grid_rowconfigure(0, weight=0)  # 上家暗手牌
         self.board.grid_rowconfigure(1, weight=1)  # 牌桌 + 左右暗手牌
@@ -227,23 +244,23 @@ class HumanGuiApp:
         ref_img = self.images.get('1m', POSE_UPRIGHT, 0)
         self.tile_w, self.tile_h = ref_img.width(), ref_img.height()
         self.center_side = RIVER_COLUMNS * self.tile_w
-        self.table = tk.Frame(self.board)
+        self.table = tk.Frame(self.board, bg=COLOR_TABLE)
         self.table.grid(row=1, column=1)
 
         # 其他三家暗手牌占位 + 各自副露区域放在同一行
-        self.top_area = tk.Frame(self.board)
+        self.top_area = tk.Frame(self.board, bg=COLOR_BG)
         self.top_area.grid(row=0, column=0, columnspan=3, pady=(4, 0))
-        self.top_hand = tk.Frame(self.top_area)
+        self.top_hand = tk.Frame(self.top_area, bg=COLOR_BG)
         self.top_hand.grid(row=0, column=0)
 
-        self.left_side = tk.Frame(self.board)
-        self.right_side = tk.Frame(self.board)
+        self.left_side = tk.Frame(self.board, bg=COLOR_BG)
+        self.right_side = tk.Frame(self.board, bg=COLOR_BG)
         self.left_side.grid(row=1, column=0, sticky='w', padx=8)
         self.right_side.grid(row=1, column=2, sticky='e', padx=8)
-        self.left_col = tk.Frame(self.left_side)
-        self.right_col = tk.Frame(self.right_side)
-        self.left_hand = tk.Frame(self.left_col)
-        self.right_hand = tk.Frame(self.right_col)
+        self.left_col = tk.Frame(self.left_side, bg=COLOR_BG)
+        self.right_col = tk.Frame(self.right_side, bg=COLOR_BG)
+        self.left_hand = tk.Frame(self.left_col, bg=COLOR_BG)
+        self.right_hand = tk.Frame(self.right_col, bg=COLOR_BG)
 
         self.top_frame = self._player_frame(self.table, 'top', 0, info_parent=self.board)
         self.left_frame = self._player_frame(self.table, 'left', 1, info_parent=self.left_side)
@@ -289,7 +306,8 @@ class HumanGuiApp:
         self.bottom_frame['frame'].grid(row=2, column=1, sticky='nw')
         self.action['frame'].grid(row=2, column=0, columnspan=3, sticky='s')
 
-        self.result_label = tk.Label(root, text='', font=('TkDefaultFont', 11, 'bold'))
+        self.result_label = tk.Label(root, text='', font=('TkDefaultFont', 11, 'bold'),
+                                     bg=COLOR_BG, fg=COLOR_INFO)
 
         self.waiting_action = False
         self.root.after(30, self.poll)
@@ -309,7 +327,7 @@ class HumanGuiApp:
         else:  # right
             x0, y0, x1, y1 = 0, 0, RIVER_ROWS * th, RIVER_COLUMNS * tw
         t = 2
-        color = '#606060'
+        color = COLOR_BORDER
         strips = [
             tk.Frame(river, bg=color),
             tk.Frame(river, bg=color),
@@ -323,16 +341,18 @@ class HumanGuiApp:
         return strips
 
     def _player_frame(self, parent, position, _idx, info_parent=None):
-        f = tk.Frame(parent, bd=0, highlightthickness=0)
+        f = tk.Frame(parent, bd=0, highlightthickness=0, bg=COLOR_TABLE)
         side = position in ('left', 'right')
-        info = tk.Frame(info_parent if info_parent is not None else f)
+        info = tk.Frame(info_parent if info_parent is not None else f, bg=COLOR_BG)
         if side:
-            name = tk.Label(info, text='', font=('TkDefaultFont', 8, 'bold'))
+            name = tk.Label(info, text='', font=('TkDefaultFont', 8, 'bold'),
+                            bg=COLOR_BG, fg=COLOR_INFO)
             name.pack(side=tk.LEFT, padx=2)
         else:
-            name = tk.Label(info, text='', font=('TkDefaultFont', 10, 'bold'))
+            name = tk.Label(info, text='', font=('TkDefaultFont', 10, 'bold'),
+                            bg=COLOR_BG, fg=COLOR_INFO)
             name.pack(side=tk.LEFT, padx=4)
-        river = tk.Frame(f)
+        river = tk.Frame(f, bg=COLOR_RIVER)
         # 姓名信息都放在外侧独立位置，wrapper 只含牌河，保证牌河边缘对齐
         river.pack()
         border = self._river_border(river, position)
@@ -340,46 +360,59 @@ class HumanGuiApp:
                 'river_frame': river, 'river_border': border}
 
     def _corner_frame(self, parent):
-        f = tk.Frame(parent, bd=2, relief=tk.RIDGE, padx=4, pady=4)
-        melds = tk.Frame(f)
+        f = tk.Frame(parent, bd=0, relief=tk.FLAT, bg=COLOR_BG, padx=4, pady=4)
+        melds = tk.Frame(f, bg=COLOR_BG)
         melds.pack(anchor='w')
         return {'frame': f, 'melds': melds}
 
     def _center_frame(self, parent):
         # 中央正方形只保留尺寸，用于定位四家牌河的起始点；平时不显示任何内容
         f = tk.Frame(parent, width=self.center_side, height=self.center_side,
-                     bd=0, highlightthickness=0)
+                     bd=0, highlightthickness=0, bg=COLOR_TABLE)
         f.grid_propagate(False)
         f.pack_propagate(False)
         s = self.center_side
         t = 2
-        color = '#606060'
+        color = COLOR_BORDER
         for x, y, w, h in (
             (0, 0, s, t), (0, s - t, s, t),
             (0, 0, t, s), (s - t, 0, t, s),
         ):
             tk.Frame(f, bg=color).place(x=x, y=y, width=w, height=h)
-        last_tile = tk.Label(f, bd=0, highlightthickness=0)
+        last_tile = tk.Label(f, bd=0, highlightthickness=0, bg=COLOR_TABLE)
         last_tile.place(relx=0.5, rely=0.5, anchor='center')
         return {'frame': f, 'last_discard': last_tile}
 
     def _action_frame(self, parent):
-        f = tk.Frame(parent, padx=6, pady=0)
-        play_row = tk.Frame(f)
+        f = tk.Frame(parent, padx=6, pady=0, bg=COLOR_BG)
+        play_row = tk.Frame(f, bg=COLOR_BG)
         play_row.pack()
-        hand = tk.Frame(play_row, bd=2, relief=tk.SOLID, padx=6, pady=4)
-        hand.grid(row=0, column=1)
-        btns = tk.Frame(f)
-        btns.pack()
+        # 手牌与其右上角的动作按钮放在同一包裹容器里；按钮面板固定高度，
+        # 保证无动作时手牌位置不跳动。
+        hand_wrap = tk.Frame(play_row, bg=COLOR_BG)
+        hand_wrap.grid(row=0, column=1)
+        btn_panel = tk.Frame(hand_wrap, bg=COLOR_BG)
+        btn_panel.pack(anchor='e', pady=(0, 5))
+        # 固定高度占位，无动作按钮时保持手牌位置不跳动；按钮宽度自适应
+        tk.Frame(btn_panel, bg=COLOR_BG, width=1, height=BTN_PANEL_H).pack(side='left')
+        hand = tk.Frame(hand_wrap, bd=0, relief=tk.FLAT, padx=8, pady=6,
+                        bg=COLOR_HAND_BG,
+                        highlightthickness=2, highlightbackground=COLOR_HAND_BORDER)
+        hand.pack()
         buttons = {}
         for action, text in ACTIONS:
-            b = tk.Button(btns, text=text, state=tk.DISABLED, padx=14, pady=2,
-                          font=('TkDefaultFont', 13, 'bold'),
+            b = tk.Button(btn_panel, text=text, padx=8, pady=3,
+                          font=('TkDefaultFont', 12, 'bold'),
+                          relief=tk.FLAT, bd=0, width=6,
+                          bg=BTN_BG, fg=BTN_FG,
+                          activebackground=BTN_HOVER, activeforeground=BTN_FG,
+                          cursor='hand2',
                           command=lambda a=action: self.on_button(a))
-            b.grid(row=0, column=len(buttons), padx=4, pady=2)
+            b.bind('<Enter>', lambda e, b=b: self._btn_hover(b, True))
+            b.bind('<Leave>', lambda e, b=b: self._btn_hover(b, False))
             buttons[action] = b
         return {'frame': f, 'play_row': play_row, 'hand_frame': hand,
-                'hand': [], 'buttons': buttons}
+                'btn_panel': btn_panel, 'hand': [], 'buttons': buttons}
 
     # ---------- event handling ----------
 
@@ -426,7 +459,7 @@ class HumanGuiApp:
 
     def reset_for_new_game(self):
         self.root.title('人类 vs Mortal AI')
-        self.result_label.config(text='', font=('TkDefaultFont', 11, 'bold'), fg='black')
+        self.result_label.config(text='', font=('TkDefaultFont', 11, 'bold'), fg=COLOR_INFO)
         for child in self.action['hand_frame'].winfo_children():
             child.destroy()
         self.action['hand'] = []
@@ -443,7 +476,7 @@ class HumanGuiApp:
             for child in corner['melds'].winfo_children():
                 child.destroy()
         for b in self.action['buttons'].values():
-            b.config(state=tk.DISABLED)
+            b.pack_forget()
         self.center['last_discard'].config(image='')
         self.center['last_discard'].image = None
         self.waiting_action = False
@@ -457,7 +490,10 @@ class HumanGuiApp:
         for lab in self.action['hand_frame'].winfo_children():
             lab.unbind('<Double-Button-1>')
         for b in self.action['buttons'].values():
-            b.config(state=tk.DISABLED)
+            b.pack_forget()
+
+    def _btn_hover(self, btn, entering):
+        btn.config(bg=BTN_HOVER if entering else BTN_BG)
 
     def on_button(self, action):
         if self.waiting_action:
@@ -506,6 +542,14 @@ class HumanGuiApp:
             'left': (player_id + 3) % 4,
         }
         names = ['你', 'Mortal', 'Mortal', 'Mortal']
+        cans = state['cans']
+        # 需要对他家打出的牌做决定（碰/大明杠/吃/荣和）时，高亮他家牌河里
+        # 最后打出的那张牌，而不是复制到中央显示。
+        call_decision = any(cans.get(k) for k in (
+            'can_pon', 'can_daiminkan', 'can_chi_low', 'can_chi_mid', 'can_chi_high',
+            'can_ron_agari',
+        ))
+        highlight_seat = cans.get('target_actor') if call_decision else None
         for pos, seat in seats.items():
             frame = getattr(self, pos + '_frame')
             frame['name'].config(text=names[seat])
@@ -523,12 +567,19 @@ class HumanGuiApp:
             ref_img = self.images.get('1m', POSE_UPRIGHT, rotation)
             blank = self.images.blank(ref_img.width(), ref_img.height())
             for idx in range(n_rows * RIVER_COLUMNS):
+                highlight = seat == highlight_seat and idx == n_tiles - 1
                 if idx < n_tiles:
                     # 各家的舍牌按各自的视角旋转：上下两家竖牌，左右两家横牌
                     img = self.images.get(kawa[idx], POSE_UPRIGHT, rotation)
                 else:
                     img = blank
-                lab = tk.Label(river_f, bd=0, highlightthickness=0, padx=0, pady=0)
+                if highlight:
+                    lab = tk.Label(river_f, bd=0, highlightthickness=8,
+                                   highlightbackground=HL_COLOR,
+                                   highlightcolor=HL_COLOR, bg=HL_BG)
+                else:
+                    lab = tk.Label(river_f, bd=0, highlightthickness=0, padx=0, pady=0,
+                                   bg=COLOR_RIVER)
                 lab.config(image=img)
                 lab.image = img
                 # 按该玩家自己的视角从左到右、从上到下排列
@@ -551,7 +602,8 @@ class HumanGuiApp:
             rotation = SEAT_ROTATION[pos]
             back = self.images.get_back(rotation, scale=TILE_SCALE)
             for i in range(count):
-                lab = tk.Label(hand_f, bd=0, highlightthickness=0, padx=0, pady=0)
+                lab = tk.Label(hand_f, bd=0, highlightthickness=0, padx=0, pady=0,
+                               bg=COLOR_BG)
                 lab.config(image=back)
                 lab.image = back
                 if pos == 'top':
@@ -591,31 +643,14 @@ class HumanGuiApp:
             for cursor, cell in enumerate(cells):
                 row, col = meld_grid_cell(pos, cursor, n_cells)
                 if cell is None:
-                    tk.Label(melds_f, text=' ').grid(row=row, column=col)
+                    tk.Label(melds_f, text=' ', bg=COLOR_BG).grid(row=row, column=col)
                     continue
                 t, pose = cell
                 img = self.images.get(t, pose, rotation)
-                lab = tk.Label(melds_f)
+                lab = tk.Label(melds_f, bg=COLOR_BG)
                 lab.config(image=img)
                 lab.image = img
                 lab.grid(row=row, column=col)
-
-        center = self.center
-        cans = state['cans']
-        # 只有针对他家打出的牌做决定（碰/大明杠/吃/荣和）时才需要看最近打出的牌；
-        # 暗杠、加杠只看自己的手牌，不显示。
-        call_decision = any(cans.get(k) for k in (
-            'can_pon', 'can_daiminkan', 'can_chi_low', 'can_chi_mid', 'can_chi_high',
-            'can_ron_agari',
-        ))
-        lt = state.get('last_kawa_tile')
-        if call_decision and lt:
-            img = self.images.get(lt, scale=CENTER_TILE_SCALE)
-            center['last_discard'].config(image=img)
-            center['last_discard'].image = img
-        else:
-            center['last_discard'].config(image='')
-            center['last_discard'].image = None
 
         action = self.action
         tehai = state['tehai']
@@ -626,11 +661,15 @@ class HumanGuiApp:
             child.destroy()
         action['hand'] = []
         others = list(tehai)
-        if drawn is not None and drawn in others:
+        # 只在"摸牌后待打牌"时把刚摸的牌单独放到最右边；响应他家打牌
+        # （碰/杠/荣和）时手牌保持整理好的顺序，不拆分。
+        split_drawn = discardable and drawn is not None and drawn in others
+        if split_drawn:
             others.remove(drawn)
         col = 0
         for tile in others:
-            lab = tk.Label(hand_frame, cursor='hand2' if discardable else 'arrow')
+            lab = tk.Label(hand_frame, cursor='hand2' if discardable else 'arrow',
+                           bg=COLOR_HAND_BG)
             img = self.images.get(tile, scale=HAND_TILE_SCALE)
             lab.config(image=img)
             lab.image = img
@@ -638,11 +677,12 @@ class HumanGuiApp:
             lab.grid(row=0, column=col)
             action['hand'].append(lab)
             col += 1
-        if drawn is not None:
-            spacer = tk.Label(hand_frame, text='   ')
+        if split_drawn:
+            spacer = tk.Label(hand_frame, text='   ', bg=COLOR_HAND_BG)
             spacer.grid(row=0, column=col)
             col += 1
-            lab = tk.Label(hand_frame, cursor='hand2' if discardable else 'arrow')
+            lab = tk.Label(hand_frame, cursor='hand2' if discardable else 'arrow',
+                           bg=COLOR_HAND_BG)
             img = self.images.get(drawn, scale=HAND_TILE_SCALE)
             lab.config(image=img)
             lab.image = img
@@ -650,12 +690,16 @@ class HumanGuiApp:
             lab.grid(row=0, column=col)
             action['hand'].append(lab)
 
+        # 动作按钮按需显示在手牌右上角，无可用动作时全部隐藏
+        for b in action['buttons'].values():
+            b.pack_forget()
         for action_key, key in CAN_ACTION.items():
-            state_ = tk.NORMAL if cans.get(key) else tk.DISABLED
-            action['buttons'][action_key].config(state=state_)
+            if cans.get(key):
+                action['buttons'][action_key].pack(side='left', padx=3)
         can_pass = (cans.get('can_pon') or cans.get('can_daiminkan')
                     or cans.get('can_ron_agari'))
-        action['buttons']['pass'].config(state=tk.NORMAL if can_pass else tk.DISABLED)
+        if can_pass:
+            action['buttons']['pass'].pack(side='left', padx=3)
 
     def show_result(self, scores):
         self.root.title('游戏结束')
@@ -673,7 +717,7 @@ class HumanGuiApp:
             lines.append('流局')
         lines.append('(游戏已结束,可关闭窗口)')
         self.result_label.config(text='\n'.join(lines),
-                                 font=('TkDefaultFont', 13, 'bold'), fg='#c00')
+                                 font=('TkDefaultFont', 13, 'bold'), fg='#ffb347')
         self.result_label.pack()
 
 
