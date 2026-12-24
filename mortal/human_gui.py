@@ -52,7 +52,6 @@ COLOR_HAND_BORDER = '#4d8266'  # 手牌托盘边框
 COLOR_INFO = '#e8f2ec'         # 姓名/信息文字
 HL_BG = '#ff6d00'              # 待碰/杠/荣的牌高亮底色（光晕）
 HL_COLOR = '#ff6d00'           # 待碰/杠/荣的牌高亮边框
-HAND_HOVER_SCALE = 1.15        # 自家手牌 hover 放大系数
 HAND_HOVER_COLOR = '#ffd54f'   # 自家手牌 hover 边框色
 BTN_BG = '#33453c'       # 动作按钮底色（统一深灰绿）
 BTN_HOVER = '#465c51'    # 动作按钮 hover
@@ -282,6 +281,25 @@ class HumanGuiApp:
         self.left_hand.grid(row=1, column=0)
         self.right_hand.grid(row=0, column=0)
 
+        # 预创建三家暗手牌的牌背 label（每家最多 13 张），render 时只切换显示，避免闪烁
+        self.concealed_hands = {}
+        for pos in ('top', 'left', 'right'):
+            hand_f = getattr(self, pos + '_hand')
+            rotation = SEAT_ROTATION[pos]
+            back = self.images.get_back(rotation, scale=TILE_SCALE)
+            labs = []
+            for i in range(13):
+                lab = tk.Label(hand_f, bd=0, highlightthickness=0, padx=0, pady=0,
+                               bg=COLOR_BG)
+                lab.config(image=back)
+                lab.image = back
+                if pos == 'top':
+                    lab.grid(row=0, column=i)
+                else:
+                    lab.grid(row=i, column=0)
+                labs.append(lab)
+            self.concealed_hands[pos] = labs
+
         # 副露区域与各自手牌对齐同一行（按各自视角放在手牌左侧）
         self.corner_of_seat = {0: 'bl', 1: 'br', 2: 'tr', 3: 'tl'}
         self.corners = {}
@@ -358,8 +376,22 @@ class HumanGuiApp:
         # 姓名信息都放在外侧独立位置，wrapper 只含牌河，保证牌河边缘对齐
         river.pack()
         border = self._river_border(river, position)
+        # 预先创建 4x7 个牌 label，render 时只更新 image/高亮，避免每回合销毁重建导致闪烁
+        rotation = SEAT_ROTATION[position]
+        ref_img = self.images.get('1m', POSE_UPRIGHT, rotation)
+        blank = self.images.blank(ref_img.width(), ref_img.height())
+        tiles = []
+        for idx in range(RIVER_GRID_ROWS * RIVER_COLUMNS):
+            lab = tk.Label(river, bd=0, highlightthickness=0, padx=0, pady=0,
+                           bg=COLOR_RIVER)
+            lab.config(image=blank)
+            lab.image = blank
+            row, col = river_grid_cell(position, idx, 0)
+            lab.grid(row=row, column=col)
+            tiles.append(lab)
         return {'frame': f, 'info': info, 'name': name,
-                'river_frame': river, 'river_border': border}
+                'river_frame': river, 'river_border': border,
+                'river_tiles': tiles, 'river_blank': blank}
 
     def _corner_frame(self, parent):
         f = tk.Frame(parent, bd=0, relief=tk.FLAT, bg=COLOR_BG, padx=4, pady=4)
@@ -401,6 +433,18 @@ class HumanGuiApp:
                         bg=COLOR_HAND_BG,
                         highlightthickness=2, highlightbackground=COLOR_HAND_BORDER)
         hand.pack()
+        # 预创建手牌 slot（13 张牌 + 1 个间隔 + 1 张摸牌），render 时只更新内容
+        hand_slots = []
+        for i in range(15):
+            if i == 13:
+                lab = tk.Label(hand, text='   ', bg=COLOR_HAND_BG)
+            else:
+                lab = tk.Label(hand, cursor='hand2', bg=COLOR_HAND_BG,
+                               highlightthickness=3,
+                               highlightbackground=COLOR_HAND_BG,
+                               highlightcolor=COLOR_HAND_BG)
+            lab.grid(row=0, column=i)
+            hand_slots.append(lab)
         buttons = {}
         for action, text in ACTIONS:
             b = tk.Button(btn_panel, text=text, padx=8, pady=3,
@@ -414,7 +458,8 @@ class HumanGuiApp:
             b.bind('<Leave>', lambda e, b=b: self._btn_hover(b, False))
             buttons[action] = b
         return {'frame': f, 'play_row': play_row, 'hand_frame': hand,
-                'btn_panel': btn_panel, 'hand': [], 'buttons': buttons}
+                'btn_panel': btn_panel, 'hand': [], 'buttons': buttons,
+                'hand_slots': hand_slots}
 
     # ---------- event handling ----------
 
@@ -462,18 +507,18 @@ class HumanGuiApp:
     def reset_for_new_game(self):
         self.root.title('人类 vs Mortal AI')
         self.result_label.config(text='', font=('TkDefaultFont', 11, 'bold'), fg=COLOR_INFO)
-        for child in self.action['hand_frame'].winfo_children():
-            child.destroy()
+        for lab in self.action['hand_slots']:
+            lab.grid_remove()
         self.action['hand'] = []
         for pos in ('top', 'left', 'right', 'bottom'):
             frame = getattr(self, pos + '_frame')
-            border = frame['river_border']
-            for child in frame['river_frame'].winfo_children():
-                if child not in border:
-                    child.destroy()
-        for hand_f in (self.top_hand, self.left_hand, self.right_hand):
-            for child in hand_f.winfo_children():
-                child.destroy()
+            blank = frame['river_blank']
+            for lab in frame['river_tiles']:
+                lab.config(image=blank, highlightthickness=0, bg=COLOR_RIVER)
+                lab.image = blank
+        for pos in ('top', 'left', 'right'):
+            for lab in self.concealed_hands[pos]:
+                lab.grid_remove()
         for corner in self.corners.values():
             for child in corner['melds'].winfo_children():
                 child.destroy()
@@ -490,7 +535,7 @@ class HumanGuiApp:
             for lab in frame['river_frame'].winfo_children():
                 pass
         for lab in self.action['hand_frame'].winfo_children():
-            lab.unbind('<Double-Button-1>')
+            lab.unbind('<Button-1>')
         for b in self.action['buttons'].values():
             b.pack_forget()
 
@@ -524,19 +569,14 @@ class HumanGuiApp:
             print(f'[gui] 双击 {tile} 被忽略:can_discard={can_discard} in_hand={in_hand}', file=sys.stderr)
 
     def _hand_hover(self, lab, tile, entering):
-        """自家手牌切牌时的 hover 动效：可弃牌时，悬停的牌放大并加亮边框。"""
+        """自家手牌切牌时的 hover 动效：可弃牌时，悬停的牌边框变亮。
+
+        边框厚度在创建时固定，这里只切换颜色，避免改变尺寸引起整行抖动。
+        """
         if self.state is None or not self.state['cans'].get('can_discard', False):
             return
-        if entering:
-            img = self.images.get(tile, scale=HAND_TILE_SCALE * HAND_HOVER_SCALE)
-            lab.config(image=img, highlightthickness=3,
-                       highlightbackground=HAND_HOVER_COLOR,
-                       highlightcolor=HAND_HOVER_COLOR)
-            lab.image = img
-        else:
-            img = self.images.get(tile, scale=HAND_TILE_SCALE)
-            lab.config(image=img, highlightthickness=0)
-            lab.image = img
+        color = HAND_HOVER_COLOR if entering else COLOR_HAND_BG
+        lab.config(highlightbackground=color, highlightcolor=color)
 
     def on_close(self):
         self._closed = True
@@ -572,18 +612,12 @@ class HumanGuiApp:
             frame['name'].config(text=names[seat])
             kawa = state['kawa'][seat]
             rotation = SEAT_ROTATION[pos]
-            river_f = frame['river_frame']
             border = frame['river_border']
-            for child in river_f.winfo_children():
-                if child not in border:
-                    child.destroy()
             n_tiles = len(kawa)
-            n_rows = max(RIVER_GRID_ROWS,
-                         (n_tiles + RIVER_COLUMNS - 1) // RIVER_COLUMNS)
-            # 固定预留整块 4x7 区域（空位用透明占位图），起始位置固定不随张数移动
-            ref_img = self.images.get('1m', POSE_UPRIGHT, rotation)
-            blank = self.images.blank(ref_img.width(), ref_img.height())
-            for idx in range(n_rows * RIVER_COLUMNS):
+            tiles = frame['river_tiles']
+            blank = frame['river_blank']
+            # 复用预创建的 label，只更新 image 与高亮，避免每回合销毁重建导致闪烁
+            for idx, lab in enumerate(tiles):
                 highlight = seat == highlight_seat and idx == n_tiles - 1
                 if idx < n_tiles:
                     # 各家的舍牌按各自的视角旋转：上下两家竖牌，左右两家横牌
@@ -591,42 +625,29 @@ class HumanGuiApp:
                 else:
                     img = blank
                 if highlight:
-                    lab = tk.Label(river_f, bd=0, highlightthickness=8,
-                                   highlightbackground=HL_COLOR,
-                                   highlightcolor=HL_COLOR, bg=HL_BG)
+                    lab.config(highlightthickness=8,
+                               highlightbackground=HL_COLOR,
+                               highlightcolor=HL_COLOR, bg=HL_BG)
                 else:
-                    lab = tk.Label(river_f, bd=0, highlightthickness=0, padx=0, pady=0,
-                                   bg=COLOR_RIVER)
+                    lab.config(highlightthickness=0, bg=COLOR_RIVER)
                 lab.config(image=img)
                 lab.image = img
-                # 按该玩家自己的视角从左到右、从上到下排列
-                row, col = river_grid_cell(pos, idx, n_tiles)
-                lab.grid(row=row, column=col)
             for b in border:
                 b.lift()
 
-        # 其他三家暗手牌：只按手牌数量显示牌背占位
+        # 其他三家暗手牌：只按手牌数量显示牌背占位（复用预创建的 label）
         hand_counts = state.get('hand_counts')
-        for pos, hand_f in (('top', self.top_hand), ('left', self.left_hand),
-                            ('right', self.right_hand)):
+        for pos in ('top', 'left', 'right'):
             seat = seats[pos]
-            for child in hand_f.winfo_children():
-                child.destroy()
             if hand_counts is not None:
                 count = int(hand_counts[seat])
             else:
                 count = max(0, 13 - 3 * len(state['fuuro'][seat]))
-            rotation = SEAT_ROTATION[pos]
-            back = self.images.get_back(rotation, scale=TILE_SCALE)
-            for i in range(count):
-                lab = tk.Label(hand_f, bd=0, highlightthickness=0, padx=0, pady=0,
-                               bg=COLOR_BG)
-                lab.config(image=back)
-                lab.image = back
-                if pos == 'top':
-                    lab.grid(row=0, column=i)
+            for i, lab in enumerate(self.concealed_hands[pos]):
+                if i < count:
+                    lab.grid()
                 else:
-                    lab.grid(row=i, column=0)
+                    lab.grid_remove()
 
         # 副露:每家显示在其右手边的角落，牌的方向和排列都按各家自己的视角
         pos_of_seat = {seat: pos for pos, seat in seats.items()}
@@ -636,11 +657,12 @@ class HumanGuiApp:
             rotation = SEAT_ROTATION[pos]
             corner_key = self.corner_of_seat[seat]
             corner = self.corners[corner_key]
-            melds_f = corner['melds']
-            # 副露从该玩家视角的左下角开始，向该视角的右方排
-            melds_f.pack_configure(anchor='w' if corner_key in ('tl', 'bl') else 'e')
-            for child in melds_f.winfo_children():
-                child.destroy()
+            # 销毁并重建副露容器：tkinter 的 grid 列宽在 destroy 子组件后仍会残留，
+            # 若不重建，副露多的一局之后手牌会被永久挤向右侧。
+            corner['melds'].destroy()
+            melds_f = tk.Frame(corner['frame'], bg=COLOR_BG)
+            melds_f.pack(anchor='w' if corner_key in ('tl', 'bl') else 'e')
+            corner['melds'] = melds_f
             # 先按该玩家自身视角从左到右生成副露条目（None 表示两组副露之间的间隔）
             cells = []
             melds = state['fuuro'][seat]
@@ -673,9 +695,7 @@ class HumanGuiApp:
         tehai = state['tehai']
         drawn = state['last_self_tsumo']
         discardable = cans.get('can_discard', False)
-        hand_frame = action['hand_frame']
-        for child in hand_frame.winfo_children():
-            child.destroy()
+        hand_slots = action['hand_slots']
         action['hand'] = []
         others = list(tehai)
         # 只在"摸牌后待打牌"时把刚摸的牌单独放到最右边；响应他家打牌
@@ -683,33 +703,46 @@ class HumanGuiApp:
         split_drawn = discardable and drawn is not None and drawn in others
         if split_drawn:
             others.remove(drawn)
-        col = 0
-        for tile in others:
-            lab = tk.Label(hand_frame, cursor='hand2' if discardable else 'arrow',
-                           bg=COLOR_HAND_BG)
+        cursor = 'hand2' if discardable else 'arrow'
+        # 复用预创建的手牌 slot：先全部隐藏，再按需显示，避免手牌变少时残留旧牌
+        for lab in hand_slots:
+            lab.grid_remove()
+        for i, tile in enumerate(others):
+            lab = hand_slots[i]
             img = self.images.get(tile, scale=HAND_TILE_SCALE)
-            lab.config(image=img)
+            lab.config(image=img, cursor=cursor,
+                       highlightbackground=COLOR_HAND_BG,
+                       highlightcolor=COLOR_HAND_BG)
             lab.image = img
-            lab.bind('<Double-Button-1>', lambda e, t=tile: self.on_tile_discard(t))
+            lab.unbind('<Button-1>')
+            lab.unbind('<Enter>')
+            lab.unbind('<Leave>')
+            lab.bind('<Button-1>', lambda e, t=tile: self.on_tile_discard(t))
             lab.bind('<Enter>', lambda e, l=lab, t=tile: self._hand_hover(l, t, True))
             lab.bind('<Leave>', lambda e, l=lab, t=tile: self._hand_hover(l, t, False))
-            lab.grid(row=0, column=col)
+            lab.grid()
             action['hand'].append(lab)
-            col += 1
+        spacer_slot = hand_slots[13]
+        drawn_slot = hand_slots[14]
         if split_drawn:
-            spacer = tk.Label(hand_frame, text='   ', bg=COLOR_HAND_BG)
-            spacer.grid(row=0, column=col)
-            col += 1
-            lab = tk.Label(hand_frame, cursor='hand2' if discardable else 'arrow',
-                           bg=COLOR_HAND_BG)
+            spacer_slot.grid()
+            lab = drawn_slot
             img = self.images.get(drawn, scale=HAND_TILE_SCALE)
-            lab.config(image=img)
+            lab.config(image=img, cursor=cursor,
+                       highlightbackground=COLOR_HAND_BG,
+                       highlightcolor=COLOR_HAND_BG)
             lab.image = img
-            lab.bind('<Double-Button-1>', lambda e, t=drawn: self.on_tile_discard(drawn))
+            lab.unbind('<Button-1>')
+            lab.unbind('<Enter>')
+            lab.unbind('<Leave>')
+            lab.bind('<Button-1>', lambda e, t=drawn: self.on_tile_discard(drawn))
             lab.bind('<Enter>', lambda e, l=lab, t=drawn: self._hand_hover(l, t, True))
             lab.bind('<Leave>', lambda e, l=lab, t=drawn: self._hand_hover(l, t, False))
-            lab.grid(row=0, column=col)
+            lab.grid()
             action['hand'].append(lab)
+        else:
+            spacer_slot.grid_remove()
+            drawn_slot.grid_remove()
 
         # 动作按钮按需显示在手牌右上角，无可用动作时全部隐藏
         for b in action['buttons'].values():
