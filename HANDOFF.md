@@ -189,7 +189,7 @@ python3 analyze_play.py --last 3
 | `mortal/MODEL.md` | 规则、模型、评测数字 |
 | `mortal/mortal.pth` | 当前 96×24 big-batch iter6 模型（LFS） |
 | `mortal/heuristic_v2.py` | 最强规则策略（速度 + live ukeire） |
-| `mortal/heuristic_v4.py` ~ `v7.py` | 番数/杠防守实验（负结果） |
+| `mortal/heuristic_v4.py` ~ `v7.py` | 番数/杠防守实验（负结果；已删除，见 git 历史） |
 | `mortal/play_human.py` | 人机对战（文本/GUI） |
 | `mortal/human_gui.py` | tkinter 界面 |
 | `libriichi/src/arena/one_vs_three.rs` | 1v3 arena、winner、`py_vs_py_single` |
@@ -263,7 +263,7 @@ oracle_q_dataset.py、oracle_q_v2.py 等）。
 结果：**没有任何一个规则改动能稳定超过 v2**；v3 明显更差，v11 确认失败，
 v12/v13 中性。（当时）v2 是最强策略，默认配置不变。
 
-实验文件：`heuristic_v11.py`、`heuristic_v12.py`、`heuristic_v13.py`；
+实验文件（已从仓库删除，见 git 历史）：`heuristic_v11.py`、`heuristic_v12.py`、`heuristic_v13.py`；
 `libriichi/src/algo/mod.rs` 中新增了 `best_discard_2step`（实验用，不影响
 v2/模型）。若在桌面运行 v12，需要重新 `cargo build --release -p libriichi --lib`
 并更新 `mortal/libriichi.so`。

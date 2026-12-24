@@ -121,7 +121,7 @@ stochastic_latent = false
 enable_compile = false
 enable_amp = true
 enable_rule_based_agari_guard = true
-# 0 = greedy (evaluation); >0 = explore with rate like client.py/TrainPlayer,
+# 0 = greedy (evaluation); >0 = explore with rate,
 # i.e. sample (1-rate) of actions greedily and rate of them from the policy
 # distribution. Use >0 when generating training logs.
 explore_rate = 0.0

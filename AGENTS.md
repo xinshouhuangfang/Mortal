@@ -21,8 +21,8 @@ deep reinforcement learning. Code is licensed AGPL-3.0-or-later.
 - `exe-wrapper/` — small wrapper crate (likely the distributed engine binary).
 - `play/` — an interactive/serving crate for playing against the AI.
 - `mortal/` — **Python training/self-play engine**:
-  - `engine.py`, `model.py`, `dataloader.py`,
-    `common.py`, `player.py`, `prelude.py`, `lr_scheduler.py`.
+  - `engine.py`, `model.py`, `heuristic_v2.py`, `common.py`, `prelude.py`,
+    `lr_scheduler.py`.
   - `config.py` / `config.example.toml` — config is TOML; path from env
     `MORTAL_CFG` (default `config.toml`); `device` value `auto` is resolved by
     `MORTAL_DEVICE` env or torch availability.
