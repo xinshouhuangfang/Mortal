@@ -188,7 +188,6 @@ python analyze_play.py --last 5
 - `one_vs_three.py`：1v3 对局；`[1v3.challenger].type` 支持
   `model` / `heuristic` / `heuristic_v2` / `heuristic_v3`。
 - `heuristic.py` / `heuristic_v2.py` / `heuristic_v3.py`：规则 agent。
-- `train_1v3_logs.py`：在 1v3 日志上训练，`loss = bc | online | awr`。
 - `analyze_play.py`：人机牌谱分析（对比 v2 的进张损失）。
 - `rescale_logs.py`：把旧 6000 尺度牌谱的 deltas 迁移到 6/2 尺度。
 

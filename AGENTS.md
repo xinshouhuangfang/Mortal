@@ -21,7 +21,7 @@ deep reinforcement learning. Code is licensed AGPL-3.0-or-later.
 - `exe-wrapper/` — small wrapper crate (likely the distributed engine binary).
 - `play/` — an interactive/serving crate for playing against the AI.
 - `mortal/` — **Python training/self-play engine**:
-  - `train.py`, `train_loop.py`, `engine.py`, `model.py`, `dataloader.py`,
+  - `engine.py`, `model.py`, `dataloader.py`,
     `common.py`, `player.py`, `prelude.py`, `lr_scheduler.py`.
   - `config.py` / `config.example.toml` — config is TOML; path from env
     `MORTAL_CFG` (default `config.toml`); `device` value `auto` is resolved by
@@ -48,7 +48,7 @@ deep reinforcement learning. Code is licensed AGPL-3.0-or-later.
 - `cargo build -p libriichi --bins --no-default-features` — build the
   standalone binary (`stat`). Do NOT enable the default
   `pymod` feature here, or they fail to link against libpython.
-- Python engine: invoked via the `mortal/` scripts (e.g. `mortal/train.py`),
+- Python engine: invoked via the `mortal/` scripts (e.g. `mortal/play_human.py`),
   picking config through `MORTAL_CFG`.
 - `mdbook serve` inside `docs/` — local docs preview.
 

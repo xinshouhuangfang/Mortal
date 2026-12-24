@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Randomly initialize a fresh mortal.pth checkpoint (steps=0, random weights).
 
-The saved state follows the format written by train_offline_phase1.py, so it can
-be loaded by both train_offline_phase1.py and play_human.py. The model
+The saved state uses the released checkpoint format, so it can be loaded by
+play_human.py. The model
 architecture (version, conv_channels, num_blocks) and the optimizer/scheduler
 come from the active config.toml.
 

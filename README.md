@@ -19,25 +19,16 @@ Consistent with the original repository. Read the [**Documentation**](https://mo
 **Tested With**: PyTorch2.5.1+CUDA 12.4 (install via pip)
 
 ## Run
-Mortal-Policy adopts an **offline to online** training approach:
-
 1. **Data Preparation**  
    Collect samples in `mjai` format.
 
 2. **Configuration**  
    Rename `config.example.toml` to `config.toml` and set hyperparameters.
 
-3. **Training Stages**  
-   - *Offline Phase1 (Advantage Weighted Regression):*  
-     Run `train_offline_phase1.py`
-   - *Offline Phase2 (Behavior Proximal Policy Optimization):*  
-    `It is optional and only suitable when online is unavailable, and the code is coming soon`
-    
-   - *Online Phase (Policy Gradient with Importance Sampling and PPO-style Clipping):*  
-     Run `train_online.py`
-
-   While online-only training is possible, it is **not recommended**.   
-   **Advantage Weighted Regression(AWR)** is not included in the original implementation based on Mortal V2. You can try the following alternative options: **Behavior Cloning(BC)** or **distillation** from the value-based Mortal.
+3. **Training**  
+   The original AWR / online training scripts are no longer part of this
+   repository (see the git history). The released model was trained with
+   self-play PPO; see `HANDOFF.md` and `mortal/MODEL.md`.
 
 ## Weights & Configuration
 Maintained alignment with original Mortal repository. For details see [this post](https://gist.github.com/Equim-chan/cf3f01735d5d98f1e7be02e94b288c56).   

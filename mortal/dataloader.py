@@ -160,8 +160,8 @@ class FileDatasetsIter(IterableDataset):
         return (self.augmented_first, not self.augmented_first)
 
     def __iter__(self):
-        # AWR-style streaming iterator for the DataLoader path used by
-        # train_online.py. Yields per-sample (obs, action, mask, advantage)
+        # AWR-style streaming iterator for the DataLoader path.
+        # Yields per-sample (obs, action, mask, advantage)
         # where advantage is the per-game kyoku-result pt, same as preload_awr.
         for _ in range(self.num_epochs):
             for augmented in self._augment_order():

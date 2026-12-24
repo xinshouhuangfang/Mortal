@@ -45,7 +45,7 @@ def build_model_engine(state_file, device):
     state = torch.load(state_file, weights_only=True, map_location=torch.device('cpu'))
     c = state['config']
     version = c['control'].get('version', 1)
-    # phase1 (train_offline_phase1.py / BC) checkpoints use GroupNorm and store
+    # policy (BC / PPO) checkpoints use GroupNorm and store
     # the policy head as `policy_net`; legacy DQN checkpoints use BatchNorm and
     # store `current_dqn`.
     norm = 'BN' if any('running_mean' in k for k in state['mortal']) else 'GN'
