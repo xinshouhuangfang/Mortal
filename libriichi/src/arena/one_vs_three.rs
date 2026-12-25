@@ -1,17 +1,22 @@
+use super::board::determinize;
 use super::game::{BatchGame, Index};
 use super::result::GameResult;
 use crate::agent::{BatchAgent, HumanAgent, new_py_agent};
+use crate::mjai::{Event, EventExt};
+use crate::must_tile;
 use std::fs::{self, File};
 use std::io;
 use std::iter;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use anyhow::Result;
+use anyhow::{Result, ensure};
 use flate2::Compression;
 use flate2::read::GzEncoder;
 use indicatif::{ParallelProgressIterator, ProgressBar, ProgressStyle};
 use pyo3::prelude::*;
+use rand::prelude::*;
+use rand_chacha::ChaCha12Rng;
 use rayon::prelude::*;
 
 #[pyclass]
@@ -129,6 +134,84 @@ impl OneVsThree {
             )?;
             let r = &results[0];
             Ok((r.scores.map(|s| s - 25000), r.winner))
+        })
+    }
+
+    /// Forces each of `discards` at the end of `log`, which must end with a tsumo
+    /// of `hero`, and plays the hand out for the samples `offset..offset + n` of
+    /// the tiles hidden from `hero`. All discards share the same samples. Returns
+    /// `(hand_part, kan_part)` of `hero` in discard, sample order.
+    pub fn rollout(
+        &self,
+        hero_engine: PyObject,
+        other_engine: PyObject,
+        log: Vec<String>,
+        hero: u8,
+        discards: Vec<usize>,
+        seed: u64,
+        offset: u64,
+        n: u64,
+        table: Vec<f32>,
+        py: Python<'_>,
+    ) -> Result<Vec<(i32, i32)>> {
+        py.allow_threads(move || {
+            ensure!(hero < 4 && table.len() == 5 * 25 * 7, "bad arguments");
+            let events = log
+                .iter()
+                .map(|s| Ok(serde_json::from_str::<EventExt>(s)?.event))
+                .collect::<Result<Vec<Event>>>()?;
+            let jobs: Vec<_> = discards
+                .iter()
+                .flat_map(|&d| (offset..offset + n).map(move |i| (d, i)))
+                .collect();
+            let starts = jobs
+                .par_iter()
+                .map(|&(d, i)| {
+                    let mut bytes = [0; 32];
+                    bytes[..8].copy_from_slice(&seed.to_le_bytes());
+                    bytes[8..16].copy_from_slice(&i.to_le_bytes());
+                    let mut rng = ChaCha12Rng::from_seed(bytes);
+                    let board = determinize(&events, hero, &table, &mut rng)?;
+                    let pai = must_tile!(d);
+                    let tsumogiri = board.agent_context().player_states[hero as usize]
+                        .last_self_tsumo()
+                        .is_some_and(|t| t == pai);
+                    let mut reactions: [EventExt; 4] = Default::default();
+                    reactions[hero as usize] = EventExt::no_meta(Event::Dahai {
+                        actor: hero,
+                        pai,
+                        tsumogiri,
+                    });
+                    Ok((board, reactions))
+                })
+                .collect::<Result<Vec<_>>>()?;
+
+            let hero_ids = vec![hero; jobs.len()];
+            let mut other_ids = vec![];
+            let mut indexes = vec![];
+            for i in 0..jobs.len() {
+                let mut idx = [Index::default(); 4];
+                for seat in 0..4_u8 {
+                    idx[seat as usize] = if seat == hero {
+                        Index { agent_idx: 0, player_id_idx: i }
+                    } else {
+                        other_ids.push(seat);
+                        Index { agent_idx: 1, player_id_idx: other_ids.len() - 1 }
+                    };
+                }
+                indexes.push(idx);
+            }
+            let mut agents = [
+                new_py_agent(hero_engine, &hero_ids)?,
+                new_py_agent(other_engine, &other_ids)?,
+            ];
+            let seeds = vec![(0, 0); jobs.len()];
+            let results =
+                BatchGame::tenhou_hanchan(true).run_from(&mut agents, &indexes, &seeds, starts)?;
+            Ok(results
+                .iter()
+                .map(|r| (r.hand_part[hero as usize], r.kan_part[hero as usize]))
+                .collect())
         })
     }
 

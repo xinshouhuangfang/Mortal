@@ -20,6 +20,7 @@ pub struct MortalBatchAgent {
     is_oracle: bool,
     version: u32,
     enable_quick_eval: bool,
+    enable_search: bool,
     name: String,
     player_ids: Vec<u8>,
 
@@ -49,7 +50,7 @@ impl MortalBatchAgent {
     pub fn new(engine: PyObject, player_ids: &[u8]) -> Result<Self> {
         ensure!(player_ids.iter().all(|&id| matches!(id, 0..=3)));
 
-        let (name, is_oracle, version, enable_quick_eval) =
+        let (name, is_oracle, version, enable_quick_eval, enable_search) =
             Python::with_gil(|py| {
                 let obj = engine.bind_borrowed(py);
                 ensure!(
@@ -61,7 +62,11 @@ impl MortalBatchAgent {
                 let is_oracle = obj.getattr("is_oracle")?.extract()?;
                 let version = obj.getattr("version")?.extract()?;
                 let enable_quick_eval = obj.getattr("enable_quick_eval")?.extract()?;
-                Ok((name, is_oracle, version, enable_quick_eval))
+                let enable_search = match obj.getattr_opt("enable_search")? {
+                    Some(v) => v.extract()?,
+                    None => false,
+                };
+                Ok((name, is_oracle, version, enable_quick_eval, enable_search))
             })?;
 
         let size = player_ids.len();
@@ -83,6 +88,7 @@ impl MortalBatchAgent {
             is_oracle,
             version,
             enable_quick_eval,
+            enable_search,
             name,
             player_ids: player_ids.to_vec(),
 
@@ -146,6 +152,35 @@ impl MortalBatchAgent {
             .unwrap_or(Duration::ZERO);
 
         Ok(())
+    }
+
+    /// Lets an engine with `enable_search` reconsider a discard after a draw.
+    fn search_discard(
+        &self,
+        action: usize,
+        action_idx: usize,
+        actor: u8,
+        log: &[EventExt],
+    ) -> Result<usize> {
+        let after_draw = log
+            .last()
+            .is_some_and(|ev| matches!(ev.event, Event::Tsumo { actor: a, .. } if a == actor));
+        if !self.enable_search || !after_draw {
+            return Ok(action);
+        }
+        let lines = log
+            .iter()
+            .map(|ev| Ok(serde_json::to_string(&ev.event)?))
+            .collect::<Result<Vec<_>>>()?;
+        let args = (lines, actor, action, self.q_values[action_idx].to_vec());
+        Python::with_gil(|py| {
+            self.engine
+                .bind_borrowed(py)
+                .call_method1(intern!(py, "search_discard"), args)
+                .context("failed to execute `search_discard` on Python engine")?
+                .extract()
+                .context("failed to extract to Rust type")
+        })
     }
 
     fn gen_meta(&self, state: &PlayerState, action_idx: usize) -> Metadata {
@@ -282,7 +317,7 @@ impl BatchAgent for MortalBatchAgent {
     fn get_reaction(
         &mut self,
         index: usize,
-        _: &[EventExt],
+        log: &[EventExt],
         state: &PlayerState,
         _: Option<InvisibleState>,
     ) -> Result<EventExt> {
@@ -315,6 +350,7 @@ impl BatchAgent for MortalBatchAgent {
                     state.brief_info()
                 );
 
+                let action = self.search_discard(action, action_idx, actor, log)?;
                 let pai = must_tile!(action);
                 let tsumogiri = state.last_self_tsumo().is_some_and(|t| t == pai);
                 Event::Dahai {

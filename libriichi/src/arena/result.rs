@@ -22,6 +22,8 @@ pub struct GameResult {
     /// 和牌者座位；流局为 None。（杠点数可能让非和牌者净分为正，
     /// 因此不能用净分符号判断谁和牌。）
     pub winner: Option<u8>,
+    pub hand_part: [i32; 4],
+    pub kan_part: [i32; 4],
 }
 
 impl GameResult {

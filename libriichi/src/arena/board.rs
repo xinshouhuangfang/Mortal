@@ -1,4 +1,5 @@
 use super::result::KyokuResult;
+use crate::algo::shanten;
 use crate::array::Simple2DArray;
 use crate::consts::oracle_obs_shape;
 use crate::mjai::{Event, EventExt};
@@ -9,7 +10,7 @@ use crate::{must_tile, t, tu8};
 use std::convert::TryInto;
 use std::{array, mem};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use derivative::Derivative;
 use ndarray::prelude::*;
 use rand::prelude::*;
@@ -52,6 +53,9 @@ pub struct BoardState {
 
     has_hora: bool,
     kyoku_deltas: [i32; 4],
+    /// Hand deltas before the horse multiplier, and kan deltas.
+    pub hand_part: [i32; 4],
+    pub kan_part: [i32; 4],
 
     // 本地规则：牌山 84 张（136 总牌 - 52 手牌）。发牌触发条件见 `step()`。
     #[derivative(Default(value = "84"))]
@@ -291,6 +295,8 @@ impl BoardState {
             deltas[single_actor as usize] = total;
         }
 
+        self.hand_part = deltas.map(|d| d / multiplier);
+        let before_kan = deltas;
         // 杠点数（固定，不乘买马），仅和牌时结算。
         for rec in &self.kan_records {
             match rec.kind {
@@ -319,6 +325,7 @@ impl BoardState {
             }
         }
 
+        self.kan_part = array::from_fn(|i| deltas[i] - before_kan[i]);
         vec_add_assign(&mut self.kyoku_deltas, &deltas);
 
         let hora = Event::Hora {
@@ -529,6 +536,196 @@ impl BoardState {
         assert_eq!(idx, shape.0);
         arr.build()
     }
+}
+
+/// Rebuilds the board at the end of `log` (which must end with a tsumo of
+/// `hero`) with the information hidden from `hero` resampled.
+///
+/// Opponents' concealed tiles are drawn from the unseen tiles and then moved
+/// towards shanten numbers from `table`; the rest is a reshuffled wall.
+pub fn determinize(
+    log: &[Event],
+    hero: u8,
+    table: &[f32],
+    rng: &mut ChaCha12Rng,
+) -> Result<BoardState> {
+    let Event::StartKyoku { tehais, .. } = &log[0] else {
+        bail!("log must start with start_kyoku");
+    };
+    let mut hands: [Vec<Tile>; 4] = array::from_fn(|i| tehais[i].to_vec());
+    // Per seat: tiles leaving the hand by tedashi/meld with their deadlines.
+    let mut used: [Vec<(usize, Tile)>; 4] = Default::default();
+    let mut free_draws: [Vec<usize>; 4] = Default::default();
+    let mut draws: Vec<(usize, u8, Tile)> = vec![];
+    let mut forced: Vec<Option<Tile>> = vec![None; log.len()];
+    let mut last_draw: [Option<usize>; 4] = [None; 4];
+
+    fn take(hand: &mut Vec<Tile>, t: Tile) -> Result<()> {
+        let p = hand.iter().position(|&x| x == t).context("tile not in hand")?;
+        hand.swap_remove(p);
+        Ok(())
+    }
+
+    for (i, ev) in log.iter().enumerate().skip(1) {
+        let gone: Vec<Tile> = match *ev {
+            Event::Tsumo { actor, pai } => {
+                hands[actor as usize].push(pai);
+                draws.push((i, actor, pai));
+                last_draw[actor as usize] = Some(i);
+                continue;
+            }
+            Event::Dahai { actor, pai, tsumogiri } => {
+                let a = actor as usize;
+                take(&mut hands[a], pai)?;
+                if tsumogiri {
+                    forced[last_draw[a].context("tsumogiri without draw")?] = Some(pai);
+                } else {
+                    used[a].push((i, pai));
+                }
+                continue;
+            }
+            Event::Pon { consumed, .. } => consumed.to_vec(),
+            Event::Daiminkan { consumed, .. } => consumed.to_vec(),
+            Event::Kakan { pai, .. } => vec![pai],
+            Event::Ankan { consumed, .. } => consumed.to_vec(),
+            _ => bail!("unexpected event in prefix: {ev:?}"),
+        };
+        let a = ev.actor().context("no actor")? as usize;
+        for t in gone {
+            take(&mut hands[a], t)?;
+            used[a].push((i, t));
+        }
+    }
+    for &(i, a, _) in &draws {
+        if forced[i].is_none() {
+            free_draws[a as usize].push(i);
+        }
+    }
+
+    // Unseen pool: everything minus all tiles accounted for in the log.
+    let mut left = [4_i32; 34];
+    for h in tehais.iter() {
+        for t in h {
+            left[t.as_usize()] -= 1;
+        }
+    }
+    for &(_, _, t) in &draws {
+        left[t.as_usize()] -= 1;
+    }
+    let mut pool: Vec<Tile> = vec![];
+    for (id, &c) in left.iter().enumerate() {
+        ensure!(c >= 0, "bad tile count");
+        for _ in 0..c {
+            pool.push(must_tile!(id));
+        }
+    }
+    for p in 0..4 {
+        if p != hero as usize {
+            pool.extend(&hands[p]);
+        }
+    }
+    pool.shuffle(rng);
+    for p in 0..4 {
+        if p != hero as usize {
+            for t in &mut hands[p] {
+                *t = pool.pop().context("pool exhausted")?;
+            }
+        }
+    }
+
+    // Move opponents' hands towards shanten numbers drawn from `table`, which
+    // is indexed by [melds][discards][shanten] with shape (5, 25, 7).
+    if !pool.is_empty() {
+        for p in 0..4 {
+            if p == hero as usize {
+                continue;
+            }
+            let len = hands[p].len();
+            let melds = (13 - len) / 3;
+            let discards = log
+                .iter()
+                .filter(|e| matches!(e, Event::Dahai { actor, .. } if *actor as usize == p))
+                .count()
+                .min(24);
+            let row = &table[(melds * 25 + discards) * 7..][..7];
+            let mut x = rng.random::<f32>() * row.iter().sum::<f32>();
+            let mut target = 6_i8;
+            for (s, &w) in row.iter().enumerate() {
+                if x < w {
+                    target = s as i8;
+                    break;
+                }
+                x -= w;
+            }
+            let mut counts = [0_u8; 34];
+            for t in &hands[p] {
+                counts[t.as_usize()] += 1;
+            }
+            let len_div3 = (len / 3) as u8;
+            let mut cur = shanten::calc_all(&counts, len_div3);
+            for _ in 0..4000 {
+                if cur == target {
+                    break;
+                }
+                let i = rng.random_range(0..len);
+                let j = rng.random_range(0..pool.len());
+                let (a, b) = (hands[p][i], pool[j]);
+                counts[a.as_usize()] -= 1;
+                counts[b.as_usize()] += 1;
+                let next = shanten::calc_all(&counts, len_div3);
+                if (next - target).abs() <= (cur - target).abs() {
+                    cur = next;
+                    hands[p][i] = b;
+                    pool[j] = a;
+                } else {
+                    counts[a.as_usize()] += 1;
+                    counts[b.as_usize()] -= 1;
+                }
+            }
+        }
+        pool.shuffle(rng);
+    }
+
+    // Lay out opponents' starting hands and draws so the public log is legal.
+    let mut haipai = *tehais;
+    for p in 0..4 {
+        if p == hero as usize {
+            continue;
+        }
+        let mut rest = hands[p].clone();
+        rest.shuffle(rng);
+        let mut queue: Vec<Tile> = used[p].iter().map(|&(_, t)| t).collect();
+        queue.extend(rest);
+        ensure!(queue.len() == 13 + free_draws[p].len(), "layout size mismatch");
+        haipai[p].copy_from_slice(&queue[..13]);
+        for (&slot, &t) in free_draws[p].iter().zip(&queue[13..]) {
+            forced[slot] = Some(t);
+        }
+    }
+    let mut yama = pool;
+    for &(i, a, t) in draws.iter().rev() {
+        yama.push(if a == hero { t } else { forced[i].context("unfilled draw")? });
+    }
+    ensure!(yama.len() == 84, "bad yama size {}", yama.len());
+
+    let mut state = Board {
+        scores: [25000; 4],
+        haipai,
+        yama,
+        ..Default::default()
+    }
+    .into_state();
+    state.step(&Default::default())?;
+    for ev in &log[2..] {
+        let mut reactions: [EventExt; 4] = Default::default();
+        if !matches!(ev, Event::Tsumo { .. }) {
+            reactions[ev.actor().context("no actor")? as usize] = EventExt::no_meta(ev.clone());
+        }
+        ensure!(matches!(state.step(&reactions)?, Poll::InGame), "ended early");
+    }
+    ensure!(state.player_states[hero as usize].last_cans().can_discard, "hero cannot discard");
+    state.log.clear();
+    Ok(state)
 }
 
 /// 本地规则买马命中牌：1/5/9 万、1/5/9 筒、1/5/9 条、红中、东风。

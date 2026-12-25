@@ -23,6 +23,8 @@ deep reinforcement learning. Code is licensed AGPL-3.0-or-later.
 - `mortal/` — **Python training/self-play engine**:
   - `engine.py`, `model.py`, `heuristic_v2.py`, `common.py`, `prelude.py`,
     `lr_scheduler.py`.
+  - `search.py` — optional simulation of close discards, off by default; enabled
+    by `play_human.py --search` (needs `shanten_table.npy`).
   - `ppo/` — self-play PPO training (`python -m ppo.train` from `mortal/`;
     `ppo/iter13.sh` has the released settings). Configured by `SP_*` environment
     variables, not by `config.toml`; outputs go to `runs/ppo` (git-ignored).

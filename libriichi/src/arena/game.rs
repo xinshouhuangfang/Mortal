@@ -126,6 +126,8 @@ impl Game {
                 seed: self.seed,
                 game_log,
                 winner,
+                hand_part: self.board.hand_part,
+                kan_part: self.board.kan_part,
             };
 
             for idx in &self.indexes {
@@ -169,6 +171,18 @@ impl BatchGame {
         indexes: &[[Index; 4]],
         seeds: &[(u64, u64)],
     ) -> Result<Vec<GameResult>> {
+        self.run_from(agents, indexes, seeds, vec![])
+    }
+
+    /// Like `run`, but starts from prepared boards with the given first
+    /// reactions when `starts` is not empty.
+    pub fn run_from(
+        &self,
+        agents: &mut [Box<dyn BatchAgent>],
+        indexes: &[[Index; 4]],
+        seeds: &[(u64, u64)],
+        starts: Vec<(BoardState, [EventExt; 4])>,
+    ) -> Result<Vec<GameResult>> {
         ensure!(!agents.is_empty());
         ensure!(!indexes.is_empty());
         ensure!(
@@ -199,6 +213,12 @@ impl BatchGame {
                 Ok((game_idx, game))
             })
             .collect::<Result<Vec<_>>>()?;
+
+        for ((_, game), (board, reactions)) in games.iter_mut().zip(starts) {
+            game.board = board;
+            game.last_reactions = reactions;
+            game.kyoku_started = true;
+        }
 
         let mut game_results = vec![GameResult::default(); games.len()];
         let mut to_remove = vec![];

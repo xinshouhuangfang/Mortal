@@ -19,6 +19,9 @@ Usage:
   # several games in a row
   python play_human.py --opponent heuristic_v2 --games 3
 
+  # stronger but slower: simulate close discards before deciding
+  python play_human.py --search
+
   # GUI (tkinter)
   python play_human.py --opponent heuristic_v2 --gui
 
@@ -38,10 +41,11 @@ import torch
 from config import config
 from model import Brain, DQN, CategoricalPolicy
 from engine import MortalEngine
+from search import SearchEngine
 from libriichi.arena import OneVsThree
 
 
-def build_model_engine(state_file, device):
+def build_model_engine(state_file, device, search=False):
     state = torch.load(state_file, weights_only=True, map_location=torch.device('cpu'))
     c = state['config']
     version = c['control'].get('version', 1)
@@ -64,7 +68,8 @@ def build_model_engine(state_file, device):
     else:
         raise KeyError(f"checkpoint {state_file} has neither 'policy_net' nor 'current_dqn'")
     mortal.load_state_dict(state['mortal'])
-    return MortalEngine(
+    engine_class = SearchEngine if search else MortalEngine
+    return engine_class(
         mortal,
         dqn,
         is_oracle=False,
@@ -83,7 +88,7 @@ def build_engine(args, device):
     if args.opponent == 'heuristic_v2':
         from heuristic_v2 import HeuristicV2Engine
         return HeuristicV2Engine('heuristic_v2', use_kan=not args.no_kan)
-    return build_model_engine(args.state, device)
+    return build_model_engine(args.state, device, args.search)
 
 
 def main():
@@ -95,6 +100,8 @@ def main():
     parser.add_argument('--games', type=int, default=1, help='连续对局数（默认 1）')
     parser.add_argument('--log_dir', default='play_human_logs', help='牌谱保存目录')
     parser.add_argument('--gui', action='store_true', help='使用图形界面（tkinter）')
+    parser.add_argument('--search', action='store_true',
+                        help='模型犹豫的切牌先现场模拟再决定，更强但更慢（仅 --opponent model）')
     parser.add_argument('--no-kan', action='store_true', help='heuristic_v2 对手不杠')
     args = parser.parse_args()
 
