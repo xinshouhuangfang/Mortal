@@ -5,6 +5,7 @@ pub mod agari;
 pub(crate) mod fan;
 pub mod point;
 pub mod shanten;
+pub mod hand_dp;
 
 use crate::py_helper::add_submodule;
 

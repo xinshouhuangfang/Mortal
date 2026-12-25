@@ -34,6 +34,7 @@ class MortalEngine:
         enable_reflection_tta = True,
         enable_pon_guard = True,
         enable_fan_guard = True,
+        enable_hand_dp = True,
     ):
         self.engine_type = 'mortal'
         self.device = device or torch.device('cpu')
@@ -52,6 +53,9 @@ class MortalEngine:
         self.enable_reflection_tta = enable_reflection_tta
         self.enable_pon_guard = enable_pon_guard
         self.enable_fan_guard = enable_fan_guard
+        self.enable_hand_dp = enable_hand_dp
+        # (budgets by shanten, node limit) for the Rust hand DP guard.
+        self.hand_dp = ([1, 1, 1, 0], 30000) if enable_hand_dp else None
 
     def react_batch(self, obs, masks, invisible_obs):
         try:

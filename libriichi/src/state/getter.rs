@@ -159,6 +159,11 @@ impl PlayerState {
     /// Counts of all seen tiles (own hand included), in tile-id order.
     #[inline]
     #[must_use]
+    pub const fn tiles_left_value(&self) -> u8 {
+        self.tiles_left
+    }
+
+    #[must_use]
     pub const fn tiles_seen_snapshot(&self) -> [u8; 34] {
         self.tiles_seen
     }

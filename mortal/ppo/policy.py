@@ -50,6 +50,8 @@ class SamplingEngine(MortalEngine):
         super().__init__(brain, policy, is_oracle=False, version=version,
                          device=DEVICE, enable_amp=True, name=name)
         self.temp = float(temp)
+        # Training samples must not be altered by the greedy hand DP guard.
+        self.hand_dp = None
 
     def react_batch(self, obs, masks, invisible_obs):
         with torch.autocast(self.device.type, dtype=torch.bfloat16), torch.inference_mode():

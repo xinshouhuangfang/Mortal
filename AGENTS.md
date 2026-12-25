@@ -68,9 +68,11 @@ deep reinforcement learning. Code is licensed AGPL-3.0-or-later.
   one-hot; trained on a 512×34 obs and since converted
   losslessly to the v6 layout, 427×34; Python-side row indices live in
   `mortal/obs_layout.py`). Greedy inference in `MortalEngine` applies
-  rank-reflection symmetry TTA, then wait guard, pon guard and fan guard. Since the
+  rank-reflection symmetry TTA, then wait guard, pon guard, fan guard and the
+  Rust backward-induction hand DP guard (`enable_hand_dp`, default on). Since the
   2026-12-24 rule fix (luxury seven pairs win, no kokushi) the released policy
-  scores net +0.378 vs v2 on 40k seeds; earlier numbers used the old rules. On
+  scored net +0.378 vs v2 on 40k seeds; the hand DP guard adds +0.028±0.015 over
+  100k fresh seeds (three batteries, all positive; see `HANDOFF.md`). On
   40k old-rule seeds iter13 reaches self-draw 25.11% and net +0.4169 vs v2; iter13 adds net
   +0.0269 and self-draw +0.17pp over v5 iter8. It significantly beats
   `mortal/heuristic_v2.py` (see `HANDOFF.md`).

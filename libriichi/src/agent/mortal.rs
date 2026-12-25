@@ -20,6 +20,8 @@ pub struct MortalBatchAgent {
     is_oracle: bool,
     version: u32,
     enable_quick_eval: bool,
+    /// (budgets, node limit) of the hand DP guard.
+    hand_dp: Option<(Vec<u8>, usize)>,
     enable_search: bool,
     name: String,
     player_ids: Vec<u8>,
@@ -42,6 +44,7 @@ struct SyncFields {
     states: Vec<Array2<f32>>,
     invisible_states: Vec<Array2<f32>>,
     masks: Vec<Array1<bool>>,
+    scenes: Vec<Option<PlayerState>>,
     action_idxs: Vec<usize>,
     kan_action_idxs: Vec<Option<usize>>,
 }
@@ -50,7 +53,7 @@ impl MortalBatchAgent {
     pub fn new(engine: PyObject, player_ids: &[u8]) -> Result<Self> {
         ensure!(player_ids.iter().all(|&id| matches!(id, 0..=3)));
 
-        let (name, is_oracle, version, enable_quick_eval, enable_search) =
+        let (name, is_oracle, version, enable_quick_eval, hand_dp, enable_search) =
             Python::with_gil(|py| {
                 let obj = engine.bind_borrowed(py);
                 ensure!(
@@ -62,11 +65,15 @@ impl MortalBatchAgent {
                 let is_oracle = obj.getattr("is_oracle")?.extract()?;
                 let version = obj.getattr("version")?.extract()?;
                 let enable_quick_eval = obj.getattr("enable_quick_eval")?.extract()?;
+                let hand_dp = match obj.getattr_opt("hand_dp")? {
+                    Some(v) => v.extract()?,
+                    None => None,
+                };
                 let enable_search = match obj.getattr_opt("enable_search")? {
                     Some(v) => v.extract()?,
                     None => false,
                 };
-                Ok((name, is_oracle, version, enable_quick_eval, enable_search))
+                Ok((name, is_oracle, version, enable_quick_eval, hand_dp, enable_search))
             })?;
 
         let size = player_ids.len();
@@ -79,6 +86,7 @@ impl MortalBatchAgent {
             states: vec![],
             invisible_states: vec![],
             masks: vec![],
+            scenes: vec![],
             action_idxs: vec![0; size],
             kan_action_idxs: vec![None; size],
         }));
@@ -88,6 +96,7 @@ impl MortalBatchAgent {
             is_oracle,
             version,
             enable_quick_eval,
+            hand_dp,
             enable_search,
             name,
             player_ids: player_ids.to_vec(),
@@ -146,6 +155,29 @@ impl MortalBatchAgent {
                 .extract()
                 .context("failed to extract to Rust type")
         })?;
+
+        let scenes = mem::take(&mut sync_fields.scenes);
+        if let Some((budgets, limit)) = &self.hand_dp {
+            use rayon::prelude::*;
+            let (q, m, greedy) = (&self.q_values, &self.masks_recv, &self.is_greedy);
+            self.actions.par_iter_mut().enumerate().for_each(|(i, action)| {
+                let Some(state) = &scenes[i] else { return };
+                if !greedy[i] || *action >= 34 || m[i][34..].iter().any(|&x| x) {
+                    return;
+                }
+                // Same candidate rule as the training-free test: the chosen
+                // discard and up to three alternatives with probability >= 5%.
+                let mut cands: Vec<_> =
+                    (0..34).filter(|&t| t != *action && q[i][t] >= 0.05).collect();
+                if cands.is_empty() {
+                    return;
+                }
+                cands.sort_by(|&a, &b| q[i][b].total_cmp(&q[i][a]));
+                cands.truncate(3);
+                cands.insert(0, *action);
+                *action = crate::algo::hand_dp::choose(state, &cands, budgets, *limit);
+            });
+        }
 
         self.last_eval_elapsed = Instant::now()
             .checked_duration_since(start)
@@ -280,6 +312,7 @@ impl BatchAgent for MortalBatchAgent {
             state.ankan_candidates().len() + state.kakan_candidates().len() > 1
         };
 
+        let with_scene = self.hand_dp.is_some();
         let version = self.version;
         let state = state.clone();
         let sync_fields = Arc::clone(&self.sync_fields);
@@ -297,6 +330,7 @@ impl BatchAgent for MortalBatchAgent {
                 states,
                 invisible_states,
                 masks,
+                scenes,
                 action_idxs,
                 kan_action_idxs,
             } = &mut *sync_fields.lock();
@@ -304,6 +338,7 @@ impl BatchAgent for MortalBatchAgent {
                 kan_action_idxs[index] = Some(states.len());
                 states.push(kan_feature);
                 masks.push(kan_mask);
+                scenes.push(None);
                 if let Some(invisible_state) = invisible_state.clone() {
                     invisible_states.push(invisible_state);
                 }
@@ -311,6 +346,7 @@ impl BatchAgent for MortalBatchAgent {
 
             action_idxs[index] = states.len();
             states.push(feature);
+            scenes.push((with_scene && state.last_self_tsumo().is_some()).then(|| state.clone()));
             masks.push(mask);
             if let Some(invisible_state) = invisible_state {
                 invisible_states.push(invisible_state);

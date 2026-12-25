@@ -1,0 +1,179 @@
+//! Expected score of a hand by backward induction over the remaining draws.
+//!
+//! Nodes are hands after a discard. A draw either wins, lowers the shanten
+//! number or, within a small budget, changes the hand without progress. All
+//! tiles are assumed to be drawn in proportion to their unseen copies.
+
+use super::fan::local_fan;
+use super::shanten::{DrawShanten, calc_all};
+use ahash::AHashMap;
+use std::rc::Rc;
+
+pub const MAX_DRAWS: usize = 21;
+type Values = [f32; MAX_DRAWS + 1];
+
+pub struct HandDp<'a> {
+    pub root: [u8; 34],
+    pub seen: &'a [u8; 34],
+    pub fuuro: Vec<Vec<u8>>,
+    pub ankans: &'a [u8],
+    /// Probability that someone else wins before the next own draw, by draws left.
+    pub hazard: &'a [f32],
+    /// Score when somebody else wins, and per fan when winning.
+    pub loss: f32,
+    pub win: f32,
+    /// Expected number of times per round an unseen copy's kind is discarded,
+    /// relative to random discards of the three others.
+    pub pon_rate: f32,
+    pub unseen: f32,
+    pub memo: AHashMap<u128, Rc<Values>>,
+    /// The evaluation is worthless once `memo` has grown beyond this.
+    pub limit: usize,
+}
+
+impl HandDp<'_> {
+    fn key(hand: &[u8; 34], pons: &[u8], budget: u8) -> u128 {
+        let mut k = hand.iter().fold(0_u128, |k, &c| (k << 3) | u128::from(c));
+        let mut p = [63_u8; 4];
+        p[..pons.len()].copy_from_slice(pons);
+        p.sort_unstable();
+        for t in p {
+            k = (k << 6) | u128::from(t);
+        }
+        (k << 2) | u128::from(budget)
+    }
+
+    fn live(&self, hand: &[u8; 34], t: usize) -> f32 {
+        let drawn = hand[t].saturating_sub(self.root[t]);
+        f32::from(4_u8.saturating_sub(self.seen[t] + drawn))
+    }
+
+    /// Values by draws left of `hand` (3n+1 tiles) with `pons` called since the root.
+    pub fn eval(&mut self, hand: &[u8; 34], len_div3: u8, pons: &mut Vec<u8>, budget: u8) -> Rc<Values> {
+        let key = Self::key(hand, pons, budget);
+        if let Some(v) = self.memo.get(&key) {
+            return Rc::clone(v);
+        }
+        if self.memo.len() >= self.limit {
+            return Rc::new([0.; MAX_DRAWS + 1]);
+        }
+        let calc = DrawShanten::new(hand, len_div3);
+        let s = calc.shanten;
+        // (probability, value of the best continuation by draws left after it)
+        let mut draws: Vec<(f32, Values)> = vec![];
+        for x in 0..34 {
+            let p = self.live(hand, x) / self.unseen;
+            if p <= 0. || hand[x] >= 4 {
+                continue;
+            }
+            let next = calc.draw(x);
+            let mut full = *hand;
+            full[x] += 1;
+            if next == -1 {
+                let mut fuuro = self.fuuro.clone();
+                fuuro.extend(pons.iter().map(|&t| vec![t; 3]));
+                let v = self.win * local_fan(&full, &fuuro, self.ankans) as f32;
+                draws.push((p, [v; MAX_DRAWS + 1]));
+                continue;
+            }
+            let b = if next < s { budget } else if budget > 0 { budget - 1 } else { continue };
+            let v = self.best_discard(&mut full, len_div3, pons, next, b, x);
+            draws.push((p, v));
+        }
+        let mut calls: Vec<(f32, Values)> = vec![];
+        if s > 0 || budget > 0 {
+            for x in 0..34 {
+                let p = 3. * self.pon_rate * self.live(hand, x) / self.unseen;
+                if hand[x] < 2 || p <= 0. {
+                    continue;
+                }
+                let mut rest = *hand;
+                rest[x] -= 2;
+                let next = calc_all(&rest, len_div3 - 1);
+                let b = if next < s { budget } else if next == s && budget > 0 { budget - 1 } else { continue };
+                pons.push(x as u8);
+                let v = self.best_discard(&mut rest, len_div3 - 1, pons, next, b, 99);
+                pons.pop();
+                calls.push((p, v));
+            }
+        }
+        let mut ret = [0.; MAX_DRAWS + 1];
+        for n in 1..=MAX_DRAWS {
+            let stay = ret[n - 1];
+            let mut v = stay;
+            for (p, w) in &draws {
+                v += p * (w[n - 1] - stay).max(0.);
+            }
+            let q = self.hazard[n];
+            v = q * self.loss + (1. - q) * v;
+            let mut u = v;
+            for (p, w) in &calls {
+                u += p.min(1.) * (w[n] - v).max(0.);
+            }
+            ret[n] = u;
+        }
+        let ret = Rc::new(ret);
+        self.memo.insert(key, Rc::clone(&ret));
+        ret
+    }
+
+    /// Elementwise best over the discards that keep the shanten at `s`.
+    fn best_discard(&mut self, full: &mut [u8; 34], len_div3: u8, pons: &mut Vec<u8>, s: i8, budget: u8, drawn: usize) -> Values {
+        let mut best = [f32::MIN; MAX_DRAWS + 1];
+        for d in 0..34 {
+            if full[d] == 0 || d == drawn {
+                continue;
+            }
+            full[d] -= 1;
+            if calc_all(full, len_div3) == s {
+                let hand = *full;
+                let v = self.eval(&hand, len_div3, pons, budget);
+                for (b, v) in best.iter_mut().zip(v.iter()) {
+                    *b = b.max(*v);
+                }
+            }
+            full[d] += 1;
+        }
+        best
+    }
+}
+
+/// Probability that another player wins before the next own draw, by the own
+/// draws left (iter13 against three heuristic v2, 4000 games).
+pub const HAZARD: [f32; MAX_DRAWS + 1] = [
+    0.8913, 0.1629, 0.128, 0.1609, 0.1467, 0.134, 0.1244, 0.1056, 0.0964, 0.0844, 0.0757, 0.0727,
+    0.0587, 0.0397, 0.0208, 0.024, 0.0129, 0.0064, 0.0025, 0.001, 0., 0.,
+];
+
+/// The candidate with the best value; `cands[0]` is kept on ties or when the
+/// hand is too complex.
+pub fn choose(state: &crate::state::PlayerState, cands: &[usize], budgets: &[u8], limit: usize) -> usize {
+    const HORSE: [usize; 11] = [0, 4, 8, 9, 13, 17, 18, 22, 26, 27, 33];
+    let hand = state.tehai();
+    let seen = state.tiles_seen_snapshot();
+    let l = hand.iter().sum::<u8>() / 3;
+    let unseen = 136. - seen.iter().map(|&c| f32::from(c)).sum::<f32>();
+    let horse = 44. - HORSE.iter().map(|&t| f32::from(seen[t])).sum::<f32>();
+    let mult = 1. + 2. * horse / unseen;
+    let pons = state.pons().iter().map(|&t| vec![t; 3]);
+    let fuuro = pons.chain(state.minkans().iter().map(|&t| vec![t; 4])).collect();
+    let mut dp = HandDp {
+        root: hand, seen: &seen, fuuro, ankans: state.ankans(), hazard: &HAZARD,
+        loss: -2.12 * mult, win: 6. * mult, pon_rate: 0.8, unseen, memo: Default::default(), limit,
+    };
+    let budget = budgets.get(calc_all(&hand, l).max(0) as usize).copied().unwrap_or(0);
+    let draws = (state.tiles_left_value() as usize / 4).min(MAX_DRAWS);
+    let mut best = (f32::MIN, cands[0]);
+    for &d in cands {
+        let mut h = hand;
+        h[d] -= 1;
+        let v = dp.eval(&h, l, &mut vec![], budget)[draws];
+        if dp.memo.len() >= limit {
+            return cands[0];
+        }
+        if v > best.0 {
+            best = (v, d);
+        }
+    }
+    best.1
+}
