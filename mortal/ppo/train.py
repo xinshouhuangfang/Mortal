@@ -41,6 +41,8 @@ LR = float(os.environ.get('SP_LR', '1e-5'))
 EPOCHS = int(os.environ.get('SP_EPOCHS', '2'))
 BS = int(os.environ.get('SP_BS', '2048'))
 CLIP = float(os.environ.get('SP_CLIP', '0.2'))
+# >0 caps the loss of a very bad action at -DUAL_CLIP * advantage.
+DUAL_CLIP = float(os.environ.get('SP_DUAL_CLIP', '0'))
 ENT = float(os.environ.get('SP_ENT', '0.003'))
 VALUE_EPOCHS = int(os.environ.get('SP_VALUE_EPOCHS', '3'))
 VALUE_LR = float(os.environ.get('SP_VALUE_LR', '1e-3'))
@@ -254,7 +256,10 @@ def train_ppo(init_path, obs, act, mask, ret, traj_lengths):
             ratio = logratio.exp()
             l1 = ratio * A
             l2 = ratio.clamp(1.0 - CLIP, 1.0 + CLIP) * A
-            ppo_loss = -torch.min(l1, l2).mean() - ENT * ent.mean()
+            min_loss = torch.min(l1, l2)
+            if DUAL_CLIP > 0:
+                min_loss = torch.where(A < 0, torch.max(min_loss, DUAL_CLIP * A), min_loss)
+            ppo_loss = -min_loss.mean() - ENT * ent.mean()
             v_loss = ((v_pred - val_target[idx_t]) ** 2).mean()
             loss = ppo_loss + VF_COEF * v_loss
             opt.zero_grad(set_to_none=True)
