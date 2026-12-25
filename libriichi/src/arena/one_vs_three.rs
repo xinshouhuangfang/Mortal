@@ -10,7 +10,7 @@ use std::iter;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use anyhow::{Result, ensure};
+use anyhow::{Result, bail, ensure};
 use flate2::Compression;
 use flate2::read::GzEncoder;
 use indicatif::{ParallelProgressIterator, ProgressBar, ProgressStyle};
@@ -137,17 +137,19 @@ impl OneVsThree {
         })
     }
 
-    /// Forces each of `discards` at the end of `log`, which must end with a tsumo
-    /// of `hero`, and plays the hand out for the samples `offset..offset + n` of
-    /// the tiles hidden from `hero`. All discards share the same samples. Returns
-    /// `(hand_part, kan_part)` of `hero` in discard, sample order.
+    /// Forces each of `actions` at the end of `log` and plays the hand out for the samples `offset..offset + n` of
+    /// the tiles hidden from `hero`. All actions share the same samples. Returns
+    /// `(hand_part, kan_part)` of `hero` in action, sample order.
+    ///
+    /// Actions are numbered as in the policy: a tile id discards, 41 pons the last
+    /// discard and 45 passes on it.
     pub fn rollout(
         &self,
         hero_engine: PyObject,
         other_engine: PyObject,
         log: Vec<String>,
         hero: u8,
-        discards: Vec<usize>,
+        actions: Vec<usize>,
         seed: u64,
         offset: u64,
         n: u64,
@@ -160,28 +162,41 @@ impl OneVsThree {
                 .iter()
                 .map(|s| Ok(serde_json::from_str::<EventExt>(s)?.event))
                 .collect::<Result<Vec<Event>>>()?;
-            let jobs: Vec<_> = discards
+            let jobs: Vec<_> = actions
                 .iter()
-                .flat_map(|&d| (offset..offset + n).map(move |i| (d, i)))
+                .flat_map(|&a| (offset..offset + n).map(move |i| (a, i)))
                 .collect();
             let starts = jobs
                 .par_iter()
-                .map(|&(d, i)| {
+                .map(|&(a, i)| {
                     let mut bytes = [0; 32];
                     bytes[..8].copy_from_slice(&seed.to_le_bytes());
                     bytes[8..16].copy_from_slice(&i.to_le_bytes());
                     let mut rng = ChaCha12Rng::from_seed(bytes);
                     let board = determinize(&events, hero, &table, &mut rng)?;
-                    let pai = must_tile!(d);
-                    let tsumogiri = board.agent_context().player_states[hero as usize]
-                        .last_self_tsumo()
-                        .is_some_and(|t| t == pai);
+                    let event = match (a, events.last()) {
+                        (0..34, _) => {
+                            let pai = must_tile!(a);
+                            let tsumogiri = board.agent_context().player_states[hero as usize]
+                                .last_self_tsumo()
+                                .is_some_and(|t| t == pai);
+                            Event::Dahai {
+                                actor: hero,
+                                pai,
+                                tsumogiri,
+                            }
+                        }
+                        (41, Some(&Event::Dahai { actor: target, pai, .. })) => Event::Pon {
+                            actor: hero,
+                            target,
+                            pai,
+                            consumed: [pai; 2],
+                        },
+                        (45, _) => Event::None,
+                        _ => bail!("cannot force action {a}"),
+                    };
                     let mut reactions: [EventExt; 4] = Default::default();
-                    reactions[hero as usize] = EventExt::no_meta(Event::Dahai {
-                        actor: hero,
-                        pai,
-                        tsumogiri,
-                    });
+                    reactions[hero as usize] = EventExt::no_meta(event);
                     Ok((board, reactions))
                 })
                 .collect::<Result<Vec<_>>>()?;

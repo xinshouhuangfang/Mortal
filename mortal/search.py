@@ -1,8 +1,9 @@
-"""Decides close discards by simulation instead of by the policy alone.
+"""Decides close discards and all pons by simulation instead of by the policy alone.
 
-When the policy gives another discard at least `MIN_PROB`, every such candidate
-and the original choice are played to the end of the hand many times. The tiles
-the player cannot see are resampled each time, so nothing hidden leaks in.
+Discards are searched when the policy gives another one at least `MIN_PROB`; pon
+versus pass is always searched because the policy is often sure and wrong there.
+Every candidate is played to the end of the hand many times. The tiles the player
+cannot see are resampled each time, so nothing hidden leaks in.
 """
 import json
 import os
@@ -19,7 +20,9 @@ from obs_layout import TILES_SEEN_ROW
 MIN_PROB = 0.05
 MAX_ALTERNATIVES = 3
 # (samples so far, z-score an alternative needs to stay in the race)
-SCHEDULE = ((128, 0.), (256, 0.5), (512, 1.), (1024, 1.))
+DISCARD_SCHEDULE = ((128, 0.), (256, 0.5), (512, 1.), (1024, 1.))
+PON_SCHEDULE = ((64, 0.), *DISCARD_SCHEDULE)
+PON, PASS = 41, 45
 # 1/5/9 of each suit, east and red dragon.
 HORSE_TILES = [0, 4, 8, 9, 13, 17, 18, 22, 26, 27, 33]
 # Shanten counts of players by [melds][discards][shanten], shape (5, 25, 7).
@@ -41,10 +44,15 @@ class SearchEngine(MortalEngine):
         self._env = OneVsThree(disable_progress_bar=True)
         self._table = np.load(SHANTEN_TABLE).ravel().tolist()
 
-    def search_discard(self, log, actor, action, q_values):
-        probs = np.asarray(q_values[:34])
-        cands = [int(t) for t in np.argsort(-probs) if t != action and probs[t] >= MIN_PROB]
-        cands = cands[:MAX_ALTERNATIVES]
+    def search_action(self, log, actor, action, q_values):
+        if action in (PON, PASS):
+            cands = [PON + PASS - action]
+            schedule = PON_SCHEDULE
+        else:
+            probs = np.asarray(q_values[:34])
+            cands = [int(t) for t in np.argsort(-probs) if t != action and probs[t] >= MIN_PROB]
+            cands = cands[:MAX_ALTERNATIVES]
+            schedule = DISCARD_SCHEDULE
         if not cands:
             return action
 
@@ -52,7 +60,7 @@ class SearchEngine(MortalEngine):
         seed = zlib.crc32('\n'.join(log).encode())
         gains = {t: [] for t in cands}
         done = 0
-        for total, min_z in SCHEDULE:
+        for total, min_z in schedule:
             n = total - done
             res = self._env.rollout(self._fast, self._opponent, log, actor, [action, *cands],
                                     seed, done, n, self._table)

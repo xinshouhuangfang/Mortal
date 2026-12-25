@@ -19,7 +19,7 @@ Usage:
   # several games in a row
   python play_human.py --opponent heuristic_v2 --games 3
 
-  # stronger but slower: simulate close discards before deciding
+  # stronger but slower: simulate close discards and pons before deciding
   python play_human.py --search
 
   # GUI (tkinter)
@@ -101,7 +101,7 @@ def main():
     parser.add_argument('--log_dir', default='play_human_logs', help='牌谱保存目录')
     parser.add_argument('--gui', action='store_true', help='使用图形界面（tkinter）')
     parser.add_argument('--search', action='store_true',
-                        help='模型犹豫的切牌先现场模拟再决定，更强但更慢（仅 --opponent model）')
+                        help='犹豫的切牌和碰牌先现场模拟再决定，更强但更慢（仅 --opponent model）')
     parser.add_argument('--no-kan', action='store_true', help='heuristic_v2 对手不杠')
     args = parser.parse_args()
 

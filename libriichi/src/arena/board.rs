@@ -539,7 +539,7 @@ impl BoardState {
 }
 
 /// Rebuilds the board at the end of `log` (which must end with a tsumo of
-/// `hero`) with the information hidden from `hero` resampled.
+/// `hero` or a discard they can pon) with the information hidden from `hero` resampled.
 ///
 /// Opponents' concealed tiles are drawn from the unseen tiles and then moved
 /// towards shanten numbers from `table`; the rest is a reshuffled wall.
@@ -723,7 +723,8 @@ pub fn determinize(
         }
         ensure!(matches!(state.step(&reactions)?, Poll::InGame), "ended early");
     }
-    ensure!(state.player_states[hero as usize].last_cans().can_discard, "hero cannot discard");
+    let cans = state.player_states[hero as usize].last_cans();
+    ensure!(cans.can_discard || cans.can_pon, "hero can neither discard nor pon");
     state.log.clear();
     Ok(state)
 }

@@ -154,18 +154,24 @@ impl MortalBatchAgent {
         Ok(())
     }
 
-    /// Lets an engine with `enable_search` reconsider a discard after a draw.
-    fn search_discard(
+    /// Lets an engine with `enable_search` reconsider a discard after a draw, or a
+    /// pon or pass on another player's discard.
+    fn search_action(
         &self,
         action: usize,
         action_idx: usize,
         actor: u8,
+        state: &PlayerState,
         log: &[EventExt],
     ) -> Result<usize> {
-        let after_draw = log
-            .last()
-            .is_some_and(|ev| matches!(ev.event, Event::Tsumo { actor: a, .. } if a == actor));
-        if !self.enable_search || !after_draw {
+        let searchable = match log.last().map(|ev| &ev.event) {
+            Some(&Event::Tsumo { actor: a, .. }) => a == actor && action < 34,
+            Some(Event::Dahai { .. }) => {
+                state.last_cans().can_pon && matches!(action, 41 | 45)
+            }
+            _ => false,
+        };
+        if !self.enable_search || !searchable {
             return Ok(action);
         }
         let lines = log
@@ -176,8 +182,8 @@ impl MortalBatchAgent {
         Python::with_gil(|py| {
             self.engine
                 .bind_borrowed(py)
-                .call_method1(intern!(py, "search_discard"), args)
-                .context("failed to execute `search_discard` on Python engine")?
+                .call_method1(intern!(py, "search_action"), args)
+                .context("failed to execute `search_action` on Python engine")?
                 .extract()
                 .context("failed to extract to Rust type")
         })
@@ -340,7 +346,7 @@ impl BatchAgent for MortalBatchAgent {
         let actor = self.player_ids[index];
         let cans = state.last_cans();
 
-        let action = self.actions[action_idx];
+        let action = self.search_action(self.actions[action_idx], action_idx, actor, state, log)?;
 
         let event = match action {
             0..=36 => {
@@ -350,7 +356,6 @@ impl BatchAgent for MortalBatchAgent {
                     state.brief_info()
                 );
 
-                let action = self.search_discard(action, action_idx, actor, log)?;
                 let pai = must_tile!(action);
                 let tsumogiri = state.last_self_tsumo().is_some_and(|t| t == pai);
                 Event::Dahai {
