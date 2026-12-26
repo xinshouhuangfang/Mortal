@@ -1,0 +1,24 @@
+[package]
+name = "mortal-android"
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-or-later"
+
+# JNI 桥接库：把 libriichi 的规则引擎 + 观测编码暴露给 Kotlin/安卓。
+# 用 cargo-ndk 交叉编译成 arm64-v8a 的 cdylib。
+[lib]
+name = "mortal_android"
+crate-type = ["cdylib"]
+
+[dependencies]
+# libriichi 核心（不开 pymod/mimalloc，纯规则引擎，无 Python 依赖）
+libriichi = { path = "../libriichi", default-features = false }
+jni = "0.21"
+ndarray = "0.16"
+anyhow = "1"
+parking_lot = "0.12"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

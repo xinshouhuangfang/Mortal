@@ -17,6 +17,7 @@ sample_dump.txt
 1v3_logs/
 file_index.pth
 mortal.pth
+mortal_policy.pt
 mortal/test_play_logs/
 self_play_logs
 mortal/train_logs/

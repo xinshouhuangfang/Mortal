@@ -7,7 +7,9 @@ use crate::algo::shanten;
 use crate::algo::fan::local_fan;
 
 use ndarray::prelude::*;
+#[cfg(feature = "pymod")]
 use numpy::{PyArray1, PyArray2};
+#[cfg(feature = "pymod")]
 use pyo3::prelude::*;
 
 const SELF_KAWA_ITEM_CHANNELS: usize = 2;
@@ -416,6 +418,7 @@ impl<'a> ObsEncoderContext<'a> {
     }
 }
 
+#[cfg(feature = "pymod")]
 #[pymethods]
 impl PlayerState {
     /// Returns `(obs, mask)`

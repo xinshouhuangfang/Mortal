@@ -7,7 +7,9 @@ use std::iter;
 
 use anyhow::Result;
 use derivative::Derivative;
+#[cfg(feature = "pymod")]
 use pyo3::prelude::*;
+#[cfg(feature = "pymod")]
 use pyo3::types::PyDict;
 use serde_json as json;
 use tinyvec::{ArrayVec, TinyVec};
@@ -18,7 +20,7 @@ use tinyvec::{ArrayVec, TinyVec};
 /// mjai event, along with some helper functions to build an actual agent.
 /// Notably, `PlayerState` encodes observation features into numpy arrays which
 /// serve as inputs for deep learning model.
-#[pyclass]
+#[cfg_attr(feature = "pymod", pyclass)]
 #[derive(Clone, Derivative)]
 #[derivative(Default)]
 pub struct PlayerState {
@@ -145,9 +147,10 @@ pub struct PlayerState {
     pub(super) has_next_shanten_discard: bool,
 }
 
-#[pymethods]
+#[cfg_attr(feature = "pymod", pymethods)]
 impl PlayerState {
     /// Panics if `player_id` is outside of range [0, 3].
+    #[cfg(feature = "pymod")]
     #[new]
     #[must_use]
     pub fn new(player_id: u8) -> Self {
@@ -158,7 +161,18 @@ impl PlayerState {
         }
     }
 
+    #[cfg(not(feature = "pymod"))]
+    #[must_use]
+    pub fn new(player_id: u8) -> Self {
+        assert!(player_id < 4, "{player_id} is not in range [0, 3]");
+        Self {
+            player_id,
+            ..Default::default()
+        }
+    }
+
     /// Returns an `ActionCandidate`.
+    #[cfg(feature = "pymod")]
     #[pyo3(name = "update")]
     pub(super) fn update_json(&mut self, mjai_json: &str) -> Result<ActionCandidate> {
         let event = json::from_str(mjai_json)?;
@@ -166,6 +180,7 @@ impl PlayerState {
     }
 
     /// Raises an exception if the action is not valid.
+    #[cfg(feature = "pymod")]
     #[pyo3(name = "validate_reaction")]
     pub(super) fn validate_reaction_json(&self, mjai_json: &str) -> Result<()> {
         let action = json::from_str(mjai_json)?;
@@ -262,6 +277,7 @@ kawa:
 impl PlayerState {
     /// Build a Python dict with the raw observable state for a GUI human
     /// agent (hand, rivers, melds, scores, legal actions, etc.).
+    #[cfg(feature = "pymod")]
     pub fn gui_state_dict<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
         let d = PyDict::new(py);
 

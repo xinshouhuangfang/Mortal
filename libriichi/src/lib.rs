@@ -94,15 +94,18 @@
 
 pub mod arena;
 mod array;
-mod consts;
+pub mod consts;
+#[cfg(feature = "pymod")]
 mod dataset;
 mod macros;
+#[cfg(feature = "pymod")]
 mod py_helper;
 mod rankings;
 mod vec_ops;
 
 // pub for bins
 pub mod mjai;
+#[cfg(feature = "pymod")]
 pub mod stat;
 pub mod state;
 
@@ -114,6 +117,7 @@ pub mod tile;
 pub mod algo;
 pub mod hand;
 
+#[cfg(feature = "pymod")]
 use pyo3::prelude::*;
 
 #[cfg(feature = "mimalloc")]
@@ -131,6 +135,7 @@ static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 /// - Definitions of observation and action space for Mortal (via `consts`).
 /// - Statistical works on mjai logs (via `stat.Stat`).
 /// - mjai interface (via `mjai.Bot`).
+#[cfg(feature = "pymod")]
 #[pymodule]
 fn libriichi(py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     pyo3_log::init();

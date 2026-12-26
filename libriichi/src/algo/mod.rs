@@ -7,8 +7,10 @@ pub mod point;
 pub mod shanten;
 pub mod hand_dp;
 
+#[cfg(feature = "pymod")]
 use crate::py_helper::add_submodule;
 
+#[cfg(feature = "pymod")]
 use pyo3::prelude::*;
 
 pub(crate) fn keep_score(counts: &[u8; 34], t: usize) -> i32 {
@@ -27,6 +29,7 @@ pub(crate) fn keep_score(counts: &[u8; 34], t: usize) -> i32 {
     c * 4 + nb
 }
 
+#[cfg(feature = "pymod")]
 fn parse_tehai(tehai: &[u8]) -> PyResult<[u8; 34]> {
     if tehai.len() != 34 {
         return Err(pyo3::exceptions::PyValueError::new_err(
@@ -47,12 +50,14 @@ fn parse_tehai(tehai: &[u8]) -> PyResult<[u8; 34]> {
 /// hand, matching `PlayerState.shanten`.
 /// Local-rules fan count. `fuuro` are open melds (tile ids), `ankans` are
 /// concealed kan tiles.
+#[cfg(feature = "pymod")]
 #[pyfunction(name = "fan")]
 fn calc_fan(tehai: Vec<u8>, fuuro: Vec<Vec<u8>>, ankans: Vec<u8>) -> PyResult<i32> {
     let tiles = parse_tehai(&tehai)?;
     Ok(fan::local_fan(&tiles, &fuuro, &ankans))
 }
 
+#[cfg(feature = "pymod")]
 #[pyfunction(name = "shanten")]
 fn calc_shanten(tehai: Vec<u8>, len_div3: u8) -> PyResult<i8> {
     let tiles = parse_tehai(&tehai)?;
@@ -63,6 +68,7 @@ fn calc_shanten(tehai: Vec<u8>, len_div3: u8) -> PyResult<i8> {
 /// largest ukeire (number of tiles that reduce shanten) and then by the least
 /// "useful" tile. `legal` is a 34-length flag list. Returns -1 if no legal
 /// discard is given.
+#[cfg(feature = "pymod")]
 #[pyfunction]
 fn best_discard(tehai: Vec<u8>, len_div3: u8, legal: Vec<bool>) -> PyResult<i32> {
     let tiles = parse_tehai(&tehai)?;
@@ -176,6 +182,7 @@ fn best_tenpai_waits(c3: &[u8; 34], nd: u8, seen: &[u8; 34]) -> i32 {
 /// where best_wait_quality is the best live winning-tile count obtainable by
 /// discarding one tile from the resulting 14-tile hand.  Otherwise behaves
 /// like heuristic_v2 (max live ukeire, then keep_score, then tile id).
+#[cfg(feature = "pymod")]
 #[pyfunction]
 fn best_discard_2step(
     tehai: Vec<u8>,
@@ -256,6 +263,7 @@ fn best_discard_2step(
     Ok(best.map_or(-1, |(_, _, _, _, t)| t as i32))
 }
 
+#[cfg(feature = "pymod")]
 pub(crate) fn register_module(
     py: Python<'_>,
     prefix: &str,

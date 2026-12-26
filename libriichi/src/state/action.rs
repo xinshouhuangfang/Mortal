@@ -4,9 +4,11 @@ use crate::tile::Tile;
 use crate::tuz;
 
 use anyhow::{Result, bail, ensure};
+#[cfg(feature = "pymod")]
 use pyo3::prelude::*;
 use serde::Serialize;
 
+#[cfg(feature = "pymod")]
 #[pyclass]
 #[derive(Debug, Default, Clone, Copy, Serialize)]
 pub struct ActionCandidate {
@@ -39,6 +41,26 @@ pub struct ActionCandidate {
     pub target_actor: u8,
 }
 
+#[cfg(not(feature = "pymod"))]
+#[derive(Debug, Default, Clone, Copy, Serialize)]
+pub struct ActionCandidate {
+    pub can_discard: bool,
+    pub can_chi_low: bool,
+    pub can_chi_mid: bool,
+    pub can_chi_high: bool,
+    pub can_pon: bool,
+    pub can_daiminkan: bool,
+    pub can_kakan: bool,
+    pub can_ankan: bool,
+    pub can_riichi: bool,
+    pub can_tsumo_agari: bool,
+    pub can_ron_agari: bool,
+    pub can_ryukyoku: bool,
+
+    pub target_actor: u8,
+}
+
+#[cfg(feature = "pymod")]
 #[pymethods]
 impl ActionCandidate {
     #[getter]
@@ -70,6 +92,46 @@ impl ActionCandidate {
     }
 
     #[getter]
+    #[inline]
+    #[must_use]
+    pub const fn can_act(&self) -> bool {
+        self.can_discard
+            || self.can_pon
+            || self.can_kan()
+            || self.can_agari()
+    }
+
+    fn __repr__(&self) -> String {
+        format!("{self:?}")
+    }
+}
+
+#[cfg(not(feature = "pymod"))]
+impl ActionCandidate {
+    #[inline]
+    #[must_use]
+    pub const fn can_chi(&self) -> bool {
+        self.can_chi_low || self.can_chi_mid || self.can_chi_high
+    }
+
+    #[inline]
+    #[must_use]
+    pub const fn can_kan(&self) -> bool {
+        self.can_daiminkan || self.can_kakan || self.can_ankan
+    }
+
+    #[inline]
+    #[must_use]
+    pub const fn can_agari(&self) -> bool {
+        self.can_tsumo_agari || self.can_ron_agari
+    }
+
+    #[inline]
+    #[must_use]
+    pub const fn can_pass(&self) -> bool {
+        self.can_pon || self.can_daiminkan
+    }
+
     #[inline]
     #[must_use]
     pub const fn can_act(&self) -> bool {

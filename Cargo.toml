@@ -4,6 +4,7 @@ members = [
     "libriichi",
     "exe-wrapper",
     "play",
+    "android",
 ]
 
 [profile.release]
