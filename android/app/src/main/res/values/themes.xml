@@ -1,0 +1,5 @@
+<resources>
+    <style name="Theme.Mortal" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#2a6e3f</item>
+    </style>
+</resources>

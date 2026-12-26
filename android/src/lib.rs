@@ -15,8 +15,8 @@
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-use jni::objects::JObject;
-use jni::sys::{jboolean, jfloat, jfloatArray, jint, jintArray, jlong};
+use jni::objects::{JIntArray, JObject};
+use jni::sys::{jboolean, jfloat, jfloatArray, jint, jintArray, jlong, jstring};
 use jni::JNIEnv;
 use parking_lot::Mutex;
 
@@ -376,5 +376,56 @@ pub extern "system" fn Java_com_mortal_engine_NativeBridge_nativeActionSpace(
     _class: JObject,
 ) -> jint {
     ACTION_SPACE as jint
+}
+
+/// 返回 `player` 视角的完整 GUI 状态 JSON（手牌/牌河/副露/候选动作/牌山余量）。
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_mortal_engine_NativeBridge_nativeState(
+    mut env: JNIEnv,
+    _class: JObject,
+    handle: jlong,
+    player: jint,
+) -> jstring {
+    let g = games().lock();
+    let Some(game) = g.get(&(handle as u64)) else {
+        let _ = env.throw_new("java/lang/IllegalArgumentException", "invalid handle");
+        return std::ptr::null_mut();
+    };
+    let ctx = game.board.agent_context();
+    let state = &ctx.player_states[player as usize];
+    let json = state.gui_state_json();
+    match env.new_string(json) {
+        Ok(s) => s.into_raw(),
+        Err(e) => {
+            let _ = env.throw_new("java/lang/RuntimeError", e.to_string());
+            std::ptr::null_mut()
+        }
+    }
+}
+
+/// 计算 34 张牌计数的向听数（供 pon guard 使用）。`ln` = 4 - 副露数。
+/// 返回 -1 表示已和牌，0 表示听牌。与 Python `libriichi.algo.shanten` 一致。
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_mortal_engine_NativeBridge_nativeShanten<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JObject<'local>,
+    counts: JIntArray<'local>,
+    ln: jint,
+) -> jint {
+    let len = env.get_array_length(&counts).unwrap_or(0);
+    if len != 34 {
+        let _ = env.throw_new("java/lang/IllegalArgumentException", "counts must be 34");
+        return 0;
+    }
+    let mut buf = [0i32; 34];
+    if env.get_int_array_region(&counts, 0, &mut buf).is_err() {
+        let _ = env.throw_new("java/lang/RuntimeError", "failed to read counts");
+        return 0;
+    }
+    let mut tiles = [0u8; 34];
+    for (i, &c) in buf.iter().enumerate() {
+        tiles[i] = c.clamp(0, 4) as u8;
+    }
+    riichi::algo::shanten::calc_all(&tiles, (ln.clamp(0, 4)) as u8) as jint
 }
 

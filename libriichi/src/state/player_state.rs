@@ -355,3 +355,61 @@ impl PlayerState {
         Ok(d)
     }
 }
+
+impl PlayerState {
+    /// 序列化 GUI 渲染所需的完整对局状态为 JSON（供安卓 JNI / 无 pymod 构建使用）。
+    ///
+    /// 所有牌以 tile id (0..=33) 返回；`last_tsumo` 无摸牌时为 `null`。
+    /// 座位按绝对顺序（0=东 … 3=北）索引，本方法由东家（player_id=0）的
+    /// `PlayerState` 调用，故相对==绝对，与 `gui_state_dict` 语义一致。
+    #[must_use]
+    pub fn gui_state_json(&self) -> String {
+        let mut tehai = Vec::new();
+        for (idx, &count) in self.tehai.iter().enumerate() {
+            for _ in 0..count {
+                tehai.push(idx as i64);
+            }
+        }
+        let kawa: Vec<Vec<i64>> = self
+            .kawa_display
+            .iter()
+            .map(|k| k.iter().map(|t| t.as_u8() as i64).collect())
+            .collect();
+        let fuuro: Vec<Vec<Vec<i64>>> = self
+            .fuuro_overview
+            .iter()
+            .map(|m| {
+                m.iter()
+                    .map(|mel| mel.iter().map(|t| t.as_u8() as i64).collect())
+                    .collect()
+            })
+            .collect();
+        let fuuro_from: Vec<Vec<Option<u8>>> =
+            self.fuuro_from.iter().map(|m| m.iter().copied().collect()).collect();
+        let cans = &self.last_cans;
+        json::json!({
+            "player_id": self.player_id,
+            "tehai": tehai,
+            "last_tsumo": self.last_self_tsumo.map(|t| t.as_u8() as i64),
+            "kawa": kawa,
+            "fuuro": fuuro,
+            "fuuro_from": fuuro_from,
+            "hand_counts": self.hand_counts,
+            "cans": {
+                "can_discard": cans.can_discard,
+                "can_pon": cans.can_pon,
+                "can_daiminkan": cans.can_daiminkan,
+                "can_kakan": cans.can_kakan,
+                "can_ankan": cans.can_ankan,
+                "can_tsumo_agari": cans.can_tsumo_agari,
+                "can_ron_agari": cans.can_ron_agari,
+                "target_actor": cans.target_actor,
+            },
+            "tiles_left": self.tiles_left,
+            "kyoku": self.kyoku + 1,
+            "honba": self.honba,
+            "kyotaku": self.kyotaku,
+        })
+        .to_string()
+    }
+}
