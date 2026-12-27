@@ -5,6 +5,8 @@ The game loop runs in a background thread (Rust arena via `human_gui_vs_py`);
 `HumanGuiEngine.react_state` is called on each human turn, which pushes the
 state to the GUI thread and blocks until the user picks an action.
 """
+import base64
+import io
 import os
 import sys
 import queue
@@ -15,10 +17,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import tkinter as tk
 
 try:
-    from PIL import Image, ImageTk
+    from PIL import Image
 except ImportError:
     Image = None
-    ImageTk = None
 
 IMAGE_DIR = os.path.join(
     os.path.dirname(os.path.abspath(__file__)), '..', 'log-viewer', 'files', 'images'
@@ -149,7 +150,11 @@ class TileImages:
                 )
             if rotation:
                 im = im.rotate(rotation, resample=Image.NEAREST, expand=True)
-            return ImageTk.PhotoImage(im, master=self.root)
+            # 环境里可能没有 PIL.ImageTk；用内存 PNG 数据构造 PhotoImage
+            buf = io.BytesIO()
+            im.save(buf, format='PNG')
+            data = base64.b64encode(buf.getvalue()).decode('ascii')
+            return tk.PhotoImage(master=self.root, data=data)
         use_path = path
         if rotation and fallback_path and os.path.exists(fallback_path):
             use_path = fallback_path
@@ -216,7 +221,15 @@ class HumanGuiEngine:
 
 class HumanGuiApp:
     def __init__(self, root, states_queue, result_queue, done_event, scores_queue):
+        global TILE_SCALE, HAND_TILE_SCALE, CENTER_TILE_SCALE
         self.root = root
+        # 按屏幕分辨率自适应缩放牌面：牌桌约 703*scale 见方，
+        # 加上上下手牌与按钮区后总高度约 821*scale + 70。
+        sw, sh = root.winfo_screenwidth(), root.winfo_screenheight()
+        scale = min(2.3, (sh * 0.96 - 70) / 821.0, (sw * 0.96 - 220) / 703.0)
+        scale = max(0.6, scale)
+        TILE_SCALE = HAND_TILE_SCALE = CENTER_TILE_SCALE = scale
+        print(f'[gui] screen {sw}x{sh} -> tile scale {scale:.2f}', file=sys.stderr)
         self.images = TileImages(root)
         self.states_queue = states_queue
         self.result_queue = result_queue
