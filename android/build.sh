@@ -13,15 +13,18 @@ cd "$REPO_ROOT"
 : "${ANDROID_NDK_HOME:=$ANDROID_HOME/ndk/27.0.12077973}"
 GRADLE="${GRADLE:-$HOME/gradle/gradle-8.9/bin/gradle}"
 
-echo "==> [1/3] 导出 ONNX 模型"
+echo "==> [1/3] 导出 ONNX 模型 + 麻将牌贴图"
 (cd mortal && python3 export_onnx.py)
+(cd mortal && python3 convert_tiles.py)
 mkdir -p android/app/src/main/assets
 cp mortal/mortal_policy.onnx android/app/src/main/assets/
 
-echo "==> [2/3] 交叉编译 Rust JNI 库（arm64-v8a）"
-cargo ndk -t arm64-v8a -o android/jniLibs build -p mortal-android --release
-mkdir -p android/app/src/main/jniLibs/arm64-v8a
-cp android/jniLibs/arm64-v8a/libmortal_android.so android/app/src/main/jniLibs/arm64-v8a/
+echo "==> [2/3] 交叉编译 Rust JNI 库（arm64-v8a + x86_64）"
+for abi in arm64-v8a x86_64; do
+  cargo ndk -t "$abi" -o android/jniLibs build -p mortal-android --release
+  mkdir -p "android/app/src/main/jniLibs/$abi"
+  cp "android/jniLibs/$abi/libmortal_android.so" "android/app/src/main/jniLibs/$abi/"
+done
 
 echo "==> [3/3] 构建 APK"
 (cd android && "$GRADLE" :app:assembleDebug --no-daemon --console=plain)

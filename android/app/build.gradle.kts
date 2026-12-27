@@ -15,10 +15,10 @@ android {
         versionCode = 1
         versionName = "1.0"
 
-        // 只打 arm64-v8a：libmortal_android.so 目前仅交叉编译了该 ABI，
-        // 同时避免把 onnxruntime 的 4 个 ABI 都塞进 APK（约省 120MB）。
+        // 打 arm64-v8a（真机）+ x86_64（模拟器）：onnxruntime AAR 自带两者 so，
+        // Rust JNI 库在 build.sh 里分别交叉编译。
         ndk {
-            abiFilters += "arm64-v8a"
+            abiFilters += listOf("arm64-v8a", "x86_64")
         }
     }
 

@@ -30,6 +30,7 @@ class MainActivity : ComponentActivity() {
                 onTileDiscard = { tile -> viewModel.onHumanAction(tile) },
                 onAction = { action -> viewModel.onHumanAction(action) },
                 onNewGame = { viewModel.newGame() },
+                onExit = { finish() },
             )
         }
     }
