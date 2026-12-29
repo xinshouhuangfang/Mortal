@@ -56,7 +56,11 @@ def main():
         if ecfg.get('enable_compile', False):
             mortal.compile()
             dqn.compile()
-        return MortalEngine(
+        engine_class = MortalEngine
+        if etype == 'search':
+            from search import SearchEngine
+            engine_class = SearchEngine
+        return engine_class(
             mortal,
             dqn,
             is_oracle = False,

@@ -39,6 +39,7 @@ class SearchEngine(MortalEngine):
             brain, dqn, is_oracle, version, device=self.device, enable_amp=self.enable_amp,
             enable_rule_based_agari_guard=True, name='search', enable_wait_guard=False,
             enable_reflection_tta=False, enable_pon_guard=False, enable_fan_guard=False,
+            enable_hand_dp=False,
         )
         self._opponent = RustHeuristicV2Engine('v2')
         self._env = OneVsThree(disable_progress_bar=True)
