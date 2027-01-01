@@ -177,3 +177,67 @@ pub fn choose(state: &crate::state::PlayerState, cands: &[usize], budgets: &[u8]
     }
     best.1
 }
+
+/// Like [choose], but also evaluates `extra` candidates (same-shanten
+/// structural discards) and only replaces the best candidate from `cands` when
+/// its value beats that baseline by more than `min_gain`.
+///
+/// If the node limit is reached while evaluating `cands`, keeps the existing
+/// behaviour of returning `cands[0]`; if it is reached during `extra`, keeps
+/// the baseline choice.
+pub fn choose_with_expansion(
+    state: &crate::state::PlayerState,
+    cands: &[usize],
+    extra: &[usize],
+    min_gain: f32,
+    budgets: &[u8],
+    limit: usize,
+) -> usize {
+    const HORSE: [usize; 11] = [0, 4, 8, 9, 13, 17, 18, 22, 26, 27, 33];
+    let hand = state.tehai();
+    let seen = state.tiles_seen_snapshot();
+    let l = hand.iter().sum::<u8>() / 3;
+    let unseen = 136. - seen.iter().map(|&c| f32::from(c)).sum::<f32>();
+    let horse = 44. - HORSE.iter().map(|&t| f32::from(seen[t])).sum::<f32>();
+    let mult = 1. + 2. * horse / unseen;
+    let pons = state.pons().iter().map(|&t| vec![t; 3]);
+    let fuuro = pons.chain(state.minkans().iter().map(|&t| vec![t; 4])).collect();
+    let mut dp = HandDp {
+        root: hand, seen: &seen, fuuro, ankans: state.ankans(), hazard: &HAZARD,
+        loss: -2.12 * mult, win: 6. * mult, pon_rate: 0.8, unseen, memo: Default::default(), limit,
+    };
+    let budget = budgets.get(calc_all(&hand, l).max(0) as usize).copied().unwrap_or(0);
+    let draws = (state.tiles_left_value() as usize / 4).min(MAX_DRAWS);
+    let mut base_best = (f32::MIN, cands[0]);
+    for &d in cands {
+        let mut h = hand;
+        h[d] -= 1;
+        let v = dp.eval(&h, l, &mut vec![], budget)[draws];
+        if dp.memo.len() >= limit {
+            return cands[0];
+        }
+        if v > base_best.0 {
+            base_best = (v, d);
+        }
+    }
+    let mut best = base_best;
+    for &d in extra {
+        if cands.contains(&d) {
+            continue;
+        }
+        let mut h = hand;
+        h[d] -= 1;
+        let v = dp.eval(&h, l, &mut vec![], budget)[draws];
+        if dp.memo.len() >= limit {
+            return base_best.1;
+        }
+        if v > best.0 {
+            best = (v, d);
+        }
+    }
+    if best.0 - base_best.0 > min_gain {
+        best.1
+    } else {
+        base_best.1
+    }
+}
