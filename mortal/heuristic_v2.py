@@ -92,8 +92,9 @@ class RustHeuristicV2Engine:
     enable_quick_eval = False
     enable_rule_based_agari_guard = False
 
-    def __init__(self, name='heuristic_v2'):
+    def __init__(self, name='heuristic_v2', variant=''):
         self.name = name
+        self.variant = variant
 
 
 class HeuristicV2Engine:

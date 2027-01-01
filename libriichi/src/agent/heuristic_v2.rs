@@ -9,27 +9,56 @@ use anyhow::{Context, Result};
 use pyo3::intern;
 use pyo3::prelude::*;
 
+/// Optional rule tweaks on top of the frozen v2 heuristic. The default
+/// (empty) variant keeps v2 behavior bit-for-bit.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct V2Variant {
+    pub fan: bool,
+    pub pon: bool,
+    pub pon0: bool,
+    pub pon_margin: i32,
+}
+
+impl V2Variant {
+    pub(crate) fn parse(s: &str) -> Self {
+        Self {
+            fan: s.contains("fan"),
+            pon: s.contains("pon"),
+            pon0: s.contains("pon0"),
+            pon_margin: if s.contains("pon2") { 2 } else { 1 },
+        }
+    }
+}
+
 /// Native Rust port of `mortal/heuristic_v2.py`.
 ///
 /// Computes the v2 policy directly from `PlayerState`, avoiding per-decision
 /// Python/PyO3 overhead and full observation encoding.
 pub struct HeuristicV2BatchAgent {
     name: String,
+    variant: V2Variant,
     player_ids: Vec<u8>,
 }
 
 impl HeuristicV2BatchAgent {
     pub fn new(engine: PyObject, player_ids: &[u8]) -> Result<Self> {
-        let name = Python::with_gil(|py| {
+        let (name, variant) = Python::with_gil(|py| {
             let obj = engine.bind_borrowed(py);
             let name = obj
                 .getattr(intern!(py, "name"))
                 .ok()
-                .and_then(|v| v.extract::<String>().ok());
-            Ok::<String, anyhow::Error>(name.unwrap_or_else(|| "v2".to_owned()))
+                .and_then(|v| v.extract::<String>().ok())
+                .unwrap_or_else(|| "v2".to_owned());
+            let variant = obj
+                .getattr(intern!(py, "variant"))
+                .ok()
+                .and_then(|v| v.extract::<String>().ok())
+                .unwrap_or_default();
+            Ok::<(String, String), anyhow::Error>((name, variant))
         })?;
         Ok(Self {
             name,
+            variant: V2Variant::parse(&variant),
             player_ids: player_ids.to_vec(),
         })
     }
@@ -41,11 +70,84 @@ fn calc_len_div3(counts: &[u8; 34]) -> u8 {
     4u8.saturating_sub(missing as u8)
 }
 
+fn live_ukeire(counts: &[u8; 34], nd: u8, seen: &[u8; 34]) -> i32 {
+    let s = shanten::calc_all(counts, nd);
+    let mut total = 0i32;
+    for u in 0..34 {
+        let rem = 4 - seen[u] as i32;
+        if rem <= 0 || counts[u] >= 4 {
+            continue;
+        }
+        let mut c = *counts;
+        c[u] += 1;
+        if shanten::calc_all(&c, nd) < s {
+            total += rem;
+        }
+    }
+    total
+}
+
+fn best_discard_v2_fan(
+    tiles: &[u8; 34],
+    len_div3: u8,
+    legal: &[bool; 34],
+    seen: &[u8; 34],
+    fuuro: &[Vec<u8>],
+    ankans: &[u8],
+) -> i32 {
+    use crate::algo::fan::local_fan;
+    let nd = len_div3.min(4);
+    let mut best: Option<(i8, i32, i32, usize)> = None;
+    for t in 0..34 {
+        if !legal[t] || tiles[t] == 0 {
+            continue;
+        }
+        let mut c2 = *tiles;
+        c2[t] -= 1;
+        let s = shanten::calc_all(&c2, nd);
+        let score = if s == 0 {
+            let mut ev = 0i32;
+            for u in 0..34 {
+                let rem = 4i32 - seen[u] as i32;
+                if rem <= 0 || c2[u] >= 4 {
+                    continue;
+                }
+                let mut c3 = c2;
+                c3[u] += 1;
+                if shanten::calc_all(&c3, nd) == -1 {
+                    ev += rem * local_fan(&c3, fuuro, ankans);
+                }
+            }
+            ev
+        } else {
+            let mut uk = 0i32;
+            for u in 0..34 {
+                let rem = 4i32 - seen[u] as i32;
+                if rem <= 0 || c2[u] >= 4 {
+                    continue;
+                }
+                let mut c3 = c2;
+                c3[u] += 1;
+                if shanten::calc_all(&c3, nd) < s {
+                    uk += rem;
+                }
+            }
+            uk
+        };
+        let key = (s, -score, crate::algo::keep_score(tiles, t), t);
+        if best.map_or(true, |b| key < b) {
+            best = Some(key);
+        }
+    }
+    best.map_or(-1, |(_, _, _, t)| t as i32)
+}
+
 fn should_pon(
     counts: &[u8; 34],
     len_div3: u8,
     seen: &[u8; 34],
     pass_tile: usize,
+    variant: V2Variant,
 ) -> bool {
     if counts[pass_tile] < 2 {
         return false;
@@ -66,7 +168,20 @@ fn should_pon(
     let mut c = h;
     c[t as usize] -= 1;
     let s_pon = shanten::calc_all(&c, nd2);
-    s_pon < s_now
+    if s_pon < s_now {
+        return true;
+    }
+    if s_pon == s_now && variant.pon {
+        if variant.pon0 && s_now != 0 {
+            return false;
+        }
+        let uk_now = live_ukeire(counts, nd, seen);
+        let uk_pon = live_ukeire(&c, nd2, seen);
+        if uk_pon > 0 && uk_pon >= uk_now + variant.pon_margin {
+            return true;
+        }
+    }
+    false
 }
 
 fn kan_tile(state: &PlayerState, cans: crate::state::ActionCandidate) -> Result<crate::tile::Tile> {
@@ -98,7 +213,11 @@ fn kan_tile(state: &PlayerState, cans: crate::state::ActionCandidate) -> Result<
     Ok(must_tile!(tile_id as usize))
 }
 
-pub(crate) fn choose_event(state: &PlayerState, actor: u8) -> Result<EventExt> {
+pub(crate) fn choose_event_variant(
+    state: &PlayerState,
+    actor: u8,
+    variant: V2Variant,
+) -> Result<EventExt> {
     let cans = state.last_cans();
 
     // 43: agari (tsumo or chankan ron)
@@ -145,7 +264,13 @@ pub(crate) fn choose_event(state: &PlayerState, actor: u8) -> Result<EventExt> {
         if legal.iter().any(|&x| x) {
             let len_div3 = calc_len_div3(&counts);
             let seen = state.tiles_seen_snapshot();
-            let tile = best_discard_v2(&counts, len_div3, &legal, &seen);
+            let tile = if variant.fan {
+                let mut fuuro: Vec<Vec<u8>> = state.pons().iter().map(|&t| vec![t; 3]).collect();
+                fuuro.extend(state.minkans().iter().map(|&t| vec![t; 4]));
+                best_discard_v2_fan(&counts, len_div3, &legal, &seen, &fuuro, state.ankans())
+            } else {
+                best_discard_v2(&counts, len_div3, &legal, &seen)
+            };
             if tile >= 0 {
                 let pai = must_tile!(tile as usize);
                 let tsumogiri = state.last_self_tsumo().is_some_and(|t| t == pai);
@@ -164,7 +289,7 @@ pub(crate) fn choose_event(state: &PlayerState, actor: u8) -> Result<EventExt> {
             let counts = state.tehai();
             let len_div3 = calc_len_div3(&counts);
             let seen = state.tiles_seen_snapshot();
-            if should_pon(&counts, len_div3, &seen, p_tile.as_usize()) {
+            if should_pon(&counts, len_div3, &seen, p_tile.as_usize(), variant) {
                 return Ok(EventExt::no_meta(Event::Pon {
                     actor,
                     target: cans.target_actor,
@@ -204,6 +329,6 @@ impl BatchAgent for HeuristicV2BatchAgent {
         state: &PlayerState,
         _: Option<InvisibleState>,
     ) -> Result<EventExt> {
-        choose_event(state, self.player_ids[index])
+        choose_event_variant(state, self.player_ids[index], self.variant)
     }
 }

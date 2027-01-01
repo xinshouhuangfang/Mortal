@@ -2,7 +2,7 @@ use super::board::{BoardState, Poll, determinize};
 use super::game::{BatchGame, Index};
 use super::result::GameResult;
 use crate::agent::{BatchAgent, HumanAgent, new_py_agent};
-use crate::agent::heuristic_v2::choose_event as choose_heuristic_v2_event;
+use crate::agent::heuristic_v2::{V2Variant, choose_event_variant as choose_heuristic_v2_event};
 use crate::mjai::{Event, EventExt};
 use crate::must_tile;
 use std::fs::{self, File};
@@ -27,6 +27,8 @@ fn simulate_heuristic_v2_game(
     mut board: BoardState,
     mut reactions: [EventExt; 4],
     hero: u8,
+    hero_variant: V2Variant,
+    other_variant: V2Variant,
 ) -> Result<(i32, i32)> {
     loop {
         match board.poll(reactions)? {
@@ -35,7 +37,12 @@ fn simulate_heuristic_v2_game(
                 let ctx = board.agent_context();
                 for (seat, state) in ctx.player_states.iter().enumerate() {
                     if state.last_cans().can_act() {
-                        next[seat] = choose_heuristic_v2_event(state, seat as u8)?;
+                        let variant = if seat as u8 == hero {
+                            hero_variant
+                        } else {
+                            other_variant
+                        };
+                        next[seat] = choose_heuristic_v2_event(state, seat as u8, variant)?;
                     }
                 }
                 reactions = next;
@@ -183,18 +190,23 @@ impl OneVsThree {
         table: Vec<f32>,
         py: Python<'_>,
     ) -> Result<Vec<(i32, i32)>> {
-        let both_v2 = {
-            fn is_v2(engine: &PyObject) -> bool {
+        let rollout_variants = {
+            fn engine_variant(engine: &PyObject) -> Option<V2Variant> {
                 Python::with_gil(|py| {
-                    engine
-                        .bind(py)
-                        .getattr("engine_type")
+                    let obj = engine.bind(py);
+                    let kind = obj.getattr("engine_type").ok()?.extract::<String>().ok()?;
+                    if kind != "heuristic-v2-rust" {
+                        return None;
+                    }
+                    let variant = obj
+                        .getattr("variant")
                         .ok()
                         .and_then(|v| v.extract::<String>().ok())
-                        .is_some_and(|s| s == "heuristic-v2-rust")
+                        .unwrap_or_default();
+                    Some(V2Variant::parse(&variant))
                 })
             }
-            is_v2(&hero_engine) && is_v2(&other_engine)
+            engine_variant(&hero_engine).zip(engine_variant(&other_engine))
         };
         py.allow_threads(move || {
             ensure!(hero < 4 && table.len() == 5 * 25 * 7, "bad arguments");
@@ -241,13 +253,19 @@ impl OneVsThree {
                 })
                 .collect::<Result<Vec<_>>>()?;
 
-            if both_v2 {
+            if let Some((hero_variant, other_variant)) = rollout_variants {
                 // Both policies are stateless Rust v2: play all sampled hands
                 // in parallel instead of running the arena loop serially.
                 return starts
                     .into_par_iter()
                     .map(|(board, reactions)| {
-                        simulate_heuristic_v2_game(board, reactions, hero)
+                        simulate_heuristic_v2_game(
+                            board,
+                            reactions,
+                            hero,
+                            hero_variant,
+                            other_variant,
+                        )
                     })
                     .collect();
             }
