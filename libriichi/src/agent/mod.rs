@@ -1,7 +1,7 @@
 mod batchify;
 mod defs;
 #[cfg(feature = "pymod")]
-mod heuristic_v2;
+pub(crate) mod heuristic_v2;
 mod human;
 #[cfg(feature = "pymod")]
 mod human_gui;

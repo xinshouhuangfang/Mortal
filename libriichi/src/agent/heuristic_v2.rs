@@ -98,7 +98,7 @@ fn kan_tile(state: &PlayerState, cans: crate::state::ActionCandidate) -> Result<
     Ok(must_tile!(tile_id as usize))
 }
 
-fn choose_event(state: &PlayerState, actor: u8) -> Result<EventExt> {
+pub(crate) fn choose_event(state: &PlayerState, actor: u8) -> Result<EventExt> {
     let cans = state.last_cans();
 
     // 43: agari (tsumo or chankan ron)

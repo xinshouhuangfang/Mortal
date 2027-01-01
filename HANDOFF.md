@@ -1412,3 +1412,19 @@ Suphx 复现）、`Mahjong4RL`（MIT，对局环境）。仅作思路参考；�
   保留 1% 阈值。
 - 已用种子电池（勿重复用）：`19500000`/`0x1414`、`19600000`/`0x1515`、
   `19700000`/`0x1616`。
+
+#### 搜索 rollout 多核并行（2027-01-02，已合入）
+
+- 现状：`SearchEngine` 的候选评估用 Rust v2 续打（四家均为无状态规则引擎），
+  但 `OneVsThree.rollout` 原先只对初始隐藏牌 `determinize` 用了 Rayon，随后
+  `BatchGame::run_from_batched` 串行跑各模拟牌局；实测 512 路 rollout 仅占约
+  1.2 个 CPU 核（16 核机器），GPU 此时基本空闲。
+- 改动：当 hero/other 引擎都是 `heuristic-v2-rust` 时，在 `rollout` 中走专用
+  并行路径：每个样本独立推进 `BoardState::poll`，直接调用无状态
+  `heuristic_v2::choose_event`，所有样本用 Rayon `into_par_iter` 并行；其他
+  Python/模型引擎仍走原 `run_from_batched` 路径。
+- 验证：同一批牌谱前缀/动作/seed 下，新旧引擎输出逐项完全相同（含 offset>0）；
+  `512 动作样本 × 2 动作 = 1024 路` rollout：wall **1.116 s → 0.130 s（约 8.6×）**，
+  CPU 利用率 1.2 核 → 约 12 核；实际 `SearchEngine` 8 局 profile：wall
+  17.0 s → **5.57 s（约 3.05×）**，触发 rollout 的搜索决策平均 436 ms → **47 ms**，
+  P95 1.25 s → **0.198 s**。

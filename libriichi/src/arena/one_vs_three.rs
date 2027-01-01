@@ -1,7 +1,8 @@
-use super::board::determinize;
+use super::board::{BoardState, Poll, determinize};
 use super::game::{BatchGame, Index};
 use super::result::GameResult;
 use crate::agent::{BatchAgent, HumanAgent, new_py_agent};
+use crate::agent::heuristic_v2::choose_event as choose_heuristic_v2_event;
 use crate::mjai::{Event, EventExt};
 use crate::must_tile;
 use std::fs::{self, File};
@@ -18,6 +19,32 @@ use pyo3::prelude::*;
 use rand::prelude::*;
 use rand_chacha::ChaCha12Rng;
 use rayon::prelude::*;
+
+/// Pure Rust v2-vs-v2 game played on a determinized board prefix.
+/// Mirrors the normal arena loop, but has no stateful agents or logs, so it
+/// can run in parallel per rollout sample.
+fn simulate_heuristic_v2_game(
+    mut board: BoardState,
+    mut reactions: [EventExt; 4],
+    hero: u8,
+) -> Result<(i32, i32)> {
+    loop {
+        match board.poll(reactions)? {
+            Poll::InGame => {
+                let mut next: [EventExt; 4] = Default::default();
+                let ctx = board.agent_context();
+                for (seat, state) in ctx.player_states.iter().enumerate() {
+                    if state.last_cans().can_act() {
+                        next[seat] = choose_heuristic_v2_event(state, seat as u8)?;
+                    }
+                }
+                reactions = next;
+            }
+            Poll::End => break,
+        }
+    }
+    Ok((board.hand_part[hero as usize], board.kan_part[hero as usize]))
+}
 
 #[pyclass]
 #[derive(Clone, Default)]
@@ -156,6 +183,19 @@ impl OneVsThree {
         table: Vec<f32>,
         py: Python<'_>,
     ) -> Result<Vec<(i32, i32)>> {
+        let both_v2 = {
+            fn is_v2(engine: &PyObject) -> bool {
+                Python::with_gil(|py| {
+                    engine
+                        .bind(py)
+                        .getattr("engine_type")
+                        .ok()
+                        .and_then(|v| v.extract::<String>().ok())
+                        .is_some_and(|s| s == "heuristic-v2-rust")
+                })
+            }
+            is_v2(&hero_engine) && is_v2(&other_engine)
+        };
         py.allow_threads(move || {
             ensure!(hero < 4 && table.len() == 5 * 25 * 7, "bad arguments");
             let events = log
@@ -200,6 +240,17 @@ impl OneVsThree {
                     Ok((board, reactions))
                 })
                 .collect::<Result<Vec<_>>>()?;
+
+            if both_v2 {
+                // Both policies are stateless Rust v2: play all sampled hands
+                // in parallel instead of running the arena loop serially.
+                return starts
+                    .into_par_iter()
+                    .map(|(board, reactions)| {
+                        simulate_heuristic_v2_game(board, reactions, hero)
+                    })
+                    .collect();
+            }
 
             let hero_ids = vec![hero; jobs.len()];
             let mut other_ids = vec![];
