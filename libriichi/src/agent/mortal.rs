@@ -166,9 +166,9 @@ impl MortalBatchAgent {
                     return;
                 }
                 // Same candidate rule as the training-free test: the chosen
-                // discard and up to three alternatives with probability >= 5%.
+                // discard and up to three alternatives with probability >= 1%.
                 let mut cands: Vec<_> =
-                    (0..34).filter(|&t| t != *action && q[i][t] >= 0.05).collect();
+                    (0..34).filter(|&t| t != *action && q[i][t] >= 0.01).collect();
                 if cands.is_empty() {
                     return;
                 }
