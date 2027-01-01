@@ -221,8 +221,12 @@ impl OneVsThree {
                 new_py_agent(other_engine, &other_ids)?,
             ];
             let seeds = vec![(0, 0); jobs.len()];
-            let results =
-                BatchGame::tenhou_hanchan(true).run_from(&mut agents, &indexes, &seeds, starts)?;
+            let results = BatchGame::tenhou_hanchan(true).run_from_batched(
+                &mut agents,
+                &indexes,
+                &seeds,
+                starts,
+            )?;
             Ok(results
                 .iter()
                 .map(|r| (r.hand_part[hero as usize], r.kan_part[hero as usize]))

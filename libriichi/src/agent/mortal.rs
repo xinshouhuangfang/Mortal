@@ -198,6 +198,7 @@ impl MortalBatchAgent {
     ) -> Result<usize> {
         let searchable = match log.last().map(|ev| &ev.event) {
             Some(&Event::Tsumo { actor: a, .. }) => a == actor && action < 34,
+            Some(Event::Pon { actor: a, .. }) => *a == actor && action < 34,
             Some(Event::Dahai { .. }) => {
                 state.last_cans().can_pon && matches!(action, 41 | 45)
             }
@@ -258,6 +259,19 @@ impl BatchAgent for MortalBatchAgent {
     #[inline]
     fn oracle_obs_version(&self) -> Option<u32> {
         self.is_oracle.then_some(self.version)
+    }
+
+    #[inline]
+    fn is_deferred(&self) -> bool {
+        true
+    }
+
+    fn flush_batch(&mut self) -> Result<()> {
+        if !self.evaluated {
+            self.evaluate()?;
+            self.evaluated = true;
+        }
+        Ok(())
     }
 
     fn set_scene(

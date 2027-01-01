@@ -58,6 +58,19 @@ pub trait BatchAgent {
         invisible_state: Option<InvisibleState>,
     ) -> Result<EventExt>;
 
+    /// Whether `get_reaction` defers work until `flush_batch`. Deferred
+    /// agents can be driven asynchronously by `run_from_batched`, which lets
+    /// `set_scene` calls from many games accumulate before one batched
+    /// evaluation.
+    fn is_deferred(&self) -> bool {
+        false
+    }
+
+    /// Evaluates all scenes queued with `set_scene` so far.
+    fn flush_batch(&mut self) -> Result<()> {
+        Ok(())
+    }
+
     fn start_game(&mut self, index: usize) -> Result<()> {
         let _ = index;
         Ok(())
