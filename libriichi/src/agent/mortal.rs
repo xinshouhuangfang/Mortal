@@ -169,7 +169,31 @@ impl MortalBatchAgent {
                 // discard and up to three alternatives with probability >= 1%.
                 let mut cands: Vec<_> =
                     (0..34).filter(|&t| t != *action && q[i][t] >= 0.01).collect();
+                let hand = state.tehai();
+                let l = hand.iter().sum::<u8>() / 3;
+                let root_sh = crate::algo::shanten::calc_all(&hand, l);
                 if cands.is_empty() {
+                    // A saturated policy would otherwise bypass the DP guard
+                    // completely. For 1-shanten hands still let the DP compare
+                    // every discard that keeps the hand at 1-shanten.
+                    if root_sh == 1 {
+                        let mut keep = vec![*action];
+                        for t in 0..34 {
+                            if t == *action || hand[t] == 0 {
+                                continue;
+                            }
+                            let mut h = hand;
+                            h[t] -= 1;
+                            if crate::algo::shanten::calc_all(&h, l) == 1 {
+                                keep.push(t);
+                            }
+                        }
+                        if keep.len() > 1 {
+                            *action = crate::algo::hand_dp::choose(
+                                state, &keep, budgets, *limit,
+                            );
+                        }
+                    }
                     return;
                 }
                 cands.sort_by(|&a, &b| q[i][b].total_cmp(&q[i][a]));
@@ -177,10 +201,8 @@ impl MortalBatchAgent {
                 // For 1-shanten hands also evaluate the other discards that keep
                 // the hand at the same shanten; a replacement needs a clear DP
                 // margin (0.25 expected-score units) over the usual candidates.
-                let hand = state.tehai();
-                let l = hand.iter().sum::<u8>() / 3;
                 let mut extra = Vec::new();
-                if crate::algo::shanten::calc_all(&hand, l) == 1 {
+                if root_sh == 1 {
                     for t in 0..34 {
                         if t == *action || hand[t] == 0 || cands.contains(&t) {
                             continue;

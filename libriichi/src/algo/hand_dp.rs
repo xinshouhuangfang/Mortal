@@ -161,9 +161,11 @@ pub fn choose(state: &crate::state::PlayerState, cands: &[usize], budgets: &[u8]
         root: hand, seen: &seen, fuuro, ankans: state.ankans(), hazard: &HAZARD,
         loss: -2.12 * mult, win: 6. * mult, pon_rate: 0.8, unseen, memo: Default::default(), limit,
     };
-    let budget = budgets.get(calc_all(&hand, l).max(0) as usize).copied().unwrap_or(0);
+    let root_sh = calc_all(&hand, l);
+    let budget = budgets.get(root_sh.max(0) as usize).copied().unwrap_or(0);
     let draws = (state.tiles_left_value() as usize / 4).min(MAX_DRAWS);
     let mut best = (f32::MIN, cands[0]);
+    let mut vals = Vec::with_capacity(cands.len());
     for &d in cands {
         let mut h = hand;
         h[d] -= 1;
@@ -171,8 +173,62 @@ pub fn choose(state: &crate::state::PlayerState, cands: &[usize], budgets: &[u8]
         if dp.memo.len() >= limit {
             return cands[0];
         }
+        vals.push(v);
         if v > best.0 {
             best = (v, d);
+        }
+    }
+    // At 3-shanten the normal budget is zero, so DP only distinguishes
+    // immediate shanten-reducing draws. If the top-value candidates tie and
+    // include both an honor and a simple tile (rank 2-8), the tie is about
+    // floating-tile shape improvement: re-evaluate with one improvement budget
+    // and fall back to the old choice if the node limit is reached.
+    if root_sh == 3 && budget == 0 && cands.len() > 1 {
+        let mut top = f32::MIN;
+        let mut second = f32::MIN;
+        for &v in &vals {
+            if v > top {
+                second = top;
+                top = v;
+            } else if v > second {
+                second = v;
+            }
+        }
+        if top - second <= 1e-6 {
+            let mut has_honor = false;
+            let mut has_simple = false;
+            for (&d, &v) in cands.iter().zip(vals.iter()) {
+                if top - v <= 1e-6 {
+                    if d >= 27 {
+                        has_honor = true;
+                    } else if (1..=7).contains(&(d % 9)) {
+                        has_simple = true;
+                    }
+                }
+            }
+            if has_honor && has_simple {
+                drop(dp);
+                let pons = state.pons().iter().map(|&t| vec![t; 3]);
+                let fuuro2 = pons.chain(state.minkans().iter().map(|&t| vec![t; 4])).collect();
+                let mut dp2 = HandDp {
+                    root: hand, seen: &seen, fuuro: fuuro2, ankans: state.ankans(),
+                    hazard: &HAZARD, loss: -2.12 * mult, win: 6. * mult,
+                    pon_rate: 0.8, unseen, memo: Default::default(), limit,
+                };
+                let mut best2 = (f32::MIN, cands[0]);
+                for &d in cands {
+                    let mut h = hand;
+                    h[d] -= 1;
+                    let v = dp2.eval(&h, l, &mut vec![], 1)[draws];
+                    if dp2.memo.len() >= limit {
+                        return best.1;
+                    }
+                    if v > best2.0 {
+                        best2 = (v, d);
+                    }
+                }
+                return best2.1;
+            }
         }
     }
     best.1
