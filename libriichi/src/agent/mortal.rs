@@ -301,7 +301,7 @@ impl BatchAgent for MortalBatchAgent {
     fn set_scene(
         &mut self,
         index: usize,
-        _: &[EventExt],
+        events: &[EventExt],
         state: &PlayerState,
         invisible_state: Option<InvisibleState>,
     ) -> Result<()> {
@@ -351,6 +351,19 @@ impl BatchAgent for MortalBatchAgent {
         };
 
         let with_scene = self.hand_dp.is_some();
+        // A pon can leave a complete concealed hand (3 melds + pair) under
+        // these tsumo-only local rules; the mandatory discard then breaks it
+        // into tenpai. Let the hand DP choose that discard too.
+        let complete_after_pon = with_scene
+            && matches!(
+                events.last().map(|ev| &ev.event),
+                Some(Event::Pon { actor, .. }) if *actor == self.player_ids[index]
+            )
+            && {
+                let hand = state.tehai();
+                let l = hand.iter().sum::<u8>() / 3;
+                crate::algo::shanten::calc_all(&hand, l) == -1
+            };
         let version = self.version;
         let state = state.clone();
         let sync_fields = Arc::clone(&self.sync_fields);
@@ -384,7 +397,10 @@ impl BatchAgent for MortalBatchAgent {
 
             action_idxs[index] = states.len();
             states.push(feature);
-            scenes.push((with_scene && state.last_self_tsumo().is_some()).then(|| state.clone()));
+            scenes.push(
+                (with_scene && (state.last_self_tsumo().is_some() || complete_after_pon))
+                    .then(|| state.clone()),
+            );
             masks.push(mask);
             if let Some(invisible_state) = invisible_state {
                 invisible_states.push(invisible_state);
