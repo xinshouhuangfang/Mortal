@@ -5,7 +5,7 @@
 //! tiles are assumed to be drawn in proportion to their unseen copies.
 
 use super::fan::local_fan;
-use super::shanten::{DrawShanten, calc_all};
+use super::shanten::{DrawShanten, calc_all, calc_toitoi};
 use ahash::AHashMap;
 use std::rc::Rc;
 
@@ -144,6 +144,78 @@ pub const HAZARD: [f32; MAX_DRAWS + 1] = [
     0.8913, 0.1629, 0.128, 0.1609, 0.1467, 0.134, 0.1244, 0.1056, 0.0964, 0.0844, 0.0757, 0.0727,
     0.0587, 0.0397, 0.0208, 0.024, 0.0129, 0.0064, 0.0025, 0.001, 0., 0.,
 ];
+
+/// When two tenpai discards keep the same live waits and fan-weighted waits,
+/// prefer the one with a closer all-pungs shape. Restricted to hands with at
+/// least two open melds (local rules have no chi, so every meld is a pung or
+/// kan), where keeping extra pairs preserves a pon-into-toitoi route.
+pub fn toitoi_tie_break(state: &crate::state::PlayerState, action: usize) -> usize {
+    if action >= 34 || state.last_self_tsumo().is_none() {
+        return action;
+    }
+    let melds = state.pons().len() + state.minkans().len() + state.ankans().len();
+    if melds < 2 {
+        return action;
+    }
+    let hand = state.tehai();
+    if hand[action] == 0 {
+        return action;
+    }
+    let l = state.tehai_len_div3_value();
+    let seen = state.tiles_seen_snapshot();
+    let pons = state.pons().iter().map(|&t| vec![t; 3]);
+    let fuuro: Vec<Vec<u8>> =
+        pons.chain(state.minkans().iter().map(|&t| vec![t; 4])).collect();
+    let ankans = state.ankans();
+    let waits_value = |hand: &[u8; 34]| -> (i32, i32) {
+        let mut waits = 0i32;
+        let mut value = 0i32;
+        for u in 0..34 {
+            let rem = 4 - seen[u] as i32;
+            if rem <= 0 || hand[u] >= 4 {
+                continue;
+            }
+            let mut c = *hand;
+            c[u] += 1;
+            if calc_all(&c, l) == -1 {
+                waits += rem;
+                value += rem * local_fan(&c, &fuuro, ankans);
+            }
+        }
+        (waits, value)
+    };
+    let mut base = hand;
+    base[action] -= 1;
+    if calc_all(&base, l) != 0 {
+        return action;
+    }
+    let (waits0, value0) = waits_value(&base);
+    if waits0 <= 0 {
+        return action;
+    }
+    let toitoi0 = calc_toitoi(&base, l);
+    let mut best: Option<(i8, usize)> = None;
+    for t in 0..34 {
+        if t == action || hand[t] == 0 {
+            continue;
+        }
+        let mut c = hand;
+        c[t] -= 1;
+        if calc_all(&c, l) != 0 {
+            continue;
+        }
+        if waits_value(&c) != (waits0, value0) {
+            continue;
+        }
+        let toitoi = calc_toitoi(&c, l);
+        if toitoi < toitoi0
+            && best.is_none_or(|(bt, bidx)| toitoi < bt || (toitoi == bt && t < bidx))
+        {
+            best = Some((toitoi, t));
+        }
+    }
+    best.map_or(action, |(_, t)| t)
+}
 
 /// The candidate with the best value; `cands[0]` is kept on ties or when the
 /// hand is too complex.

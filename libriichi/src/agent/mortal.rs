@@ -194,34 +194,35 @@ impl MortalBatchAgent {
                             );
                         }
                     }
-                    return;
-                }
-                cands.sort_by(|&a, &b| q[i][b].total_cmp(&q[i][a]));
-                cands.truncate(3);
-                // For 1-shanten hands also evaluate the other discards that keep
-                // the hand at the same shanten; a replacement needs a clear DP
-                // margin (0.25 expected-score units) over the usual candidates.
-                let mut extra = Vec::new();
-                if root_sh == 1 {
-                    for t in 0..34 {
-                        if t == *action || hand[t] == 0 || cands.contains(&t) {
-                            continue;
-                        }
-                        let mut h = hand;
-                        h[t] -= 1;
-                        if crate::algo::shanten::calc_all(&h, l) == 1 {
-                            extra.push(t);
+                } else {
+                    cands.sort_by(|&a, &b| q[i][b].total_cmp(&q[i][a]));
+                    cands.truncate(3);
+                    // For 1-shanten hands also evaluate the other discards that keep
+                    // the hand at the same shanten; a replacement needs a clear DP
+                    // margin (0.25 expected-score units) over the usual candidates.
+                    let mut extra = Vec::new();
+                    if root_sh == 1 {
+                        for t in 0..34 {
+                            if t == *action || hand[t] == 0 || cands.contains(&t) {
+                                continue;
+                            }
+                            let mut h = hand;
+                            h[t] -= 1;
+                            if crate::algo::shanten::calc_all(&h, l) == 1 {
+                                extra.push(t);
+                            }
                         }
                     }
+                    cands.insert(0, *action);
+                    *action = if extra.is_empty() {
+                        crate::algo::hand_dp::choose(state, &cands, budgets, *limit)
+                    } else {
+                        crate::algo::hand_dp::choose_with_expansion(
+                            state, &cands, &extra, 0.25, budgets, *limit,
+                        )
+                    };
                 }
-                cands.insert(0, *action);
-                *action = if extra.is_empty() {
-                    crate::algo::hand_dp::choose(state, &cands, budgets, *limit)
-                } else {
-                    crate::algo::hand_dp::choose_with_expansion(
-                        state, &cands, &extra, 0.25, budgets, *limit,
-                    )
-                };
+                *action = crate::algo::hand_dp::toitoi_tie_break(state, *action);
             });
         }
 
