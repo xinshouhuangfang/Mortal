@@ -217,6 +217,70 @@ pub fn toitoi_tie_break(state: &crate::state::PlayerState, action: usize) -> usi
     best.map_or(action, |(_, t)| t)
 }
 
+/// Decide pon (41) vs pass (45) at a pon opportunity with the same hand DP.
+/// Returns the original action on abort or when the value difference is within
+/// the 0.05 margin.
+pub fn choose_pon(
+    state: &crate::state::PlayerState,
+    action: usize,
+    budgets: &[u8],
+    limit: usize,
+) -> usize {
+    const HORSE: [usize; 11] = [0, 4, 8, 9, 13, 17, 18, 22, 26, 27, 33];
+    const MARGIN: f32 = 0.05;
+    let hand = state.tehai();
+    let seen = state.tiles_seen_snapshot();
+    let l = hand.iter().sum::<u8>() / 3;
+    let unseen = 136. - seen.iter().map(|&c| f32::from(c)).sum::<f32>();
+    let horse = 44. - HORSE.iter().map(|&t| f32::from(seen[t])).sum::<f32>();
+    let mult = 1. + 2. * horse / unseen;
+    let pons = state.pons().iter().map(|&t| vec![t; 3]);
+    let fuuro = pons.chain(state.minkans().iter().map(|&t| vec![t; 4])).collect();
+    let mut dp = HandDp {
+        root: hand, seen: &seen, fuuro, ankans: state.ankans(), hazard: &HAZARD,
+        loss: -2.12 * mult, win: 6. * mult, pon_rate: 0.8, unseen, memo: Default::default(), limit,
+    };
+    let root_sh = calc_all(&hand, l);
+    let budget = budgets.get(root_sh.max(0) as usize).copied().unwrap_or(0);
+    let draws = (state.tiles_left_value() as usize / 4).min(MAX_DRAWS);
+    let pass = dp.eval(&hand, l, &mut vec![], budget)[draws];
+    if dp.memo.len() >= limit {
+        return action;
+    }
+    let Some(tile) = state.last_kawa_tile() else { return action };
+    let x = tile.as_usize();
+    if hand[x] < 2 {
+        return action;
+    }
+    let mut rest = hand;
+    rest[x] -= 2;
+    let mut pons = vec![x as u8];
+    let mut best = f32::MIN;
+    for dd in 0..34 {
+        if rest[dd] == 0 {
+            continue;
+        }
+        let mut h2 = rest;
+        h2[dd] -= 1;
+        let s2 = calc_all(&h2, l - 1);
+        let b2 = budgets.get(s2.max(0) as usize).copied().unwrap_or(0);
+        let v = dp.eval(&h2, l - 1, &mut pons, b2)[draws];
+        if dp.memo.len() >= limit {
+            return action;
+        }
+        if v > best {
+            best = v;
+        }
+    }
+    if pass > best + MARGIN {
+        45
+    } else if best > pass + MARGIN && root_sh >= 1 {
+        41
+    } else {
+        action
+    }
+}
+
 /// The candidate with the best value; `cands[0]` is kept on ties or when the
 /// hand is too complex.
 pub fn choose(state: &crate::state::PlayerState, cands: &[usize], budgets: &[u8], limit: usize) -> usize {

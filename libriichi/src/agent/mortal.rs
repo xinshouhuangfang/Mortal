@@ -162,7 +162,19 @@ impl MortalBatchAgent {
             let (q, m, greedy) = (&self.q_values, &self.masks_recv, &self.is_greedy);
             self.actions.par_iter_mut().enumerate().for_each(|(i, action)| {
                 let Some(state) = &scenes[i] else { return };
-                if !greedy[i] || *action >= 34 || m[i][34..].iter().any(|&x| x) {
+                if !greedy[i] {
+                    return;
+                }
+                if (*action == 41 || *action == 45)
+                    && state.last_cans().can_pon
+                    && !state.last_cans().can_discard
+                {
+                    *action = crate::algo::hand_dp::choose_pon(
+                        state, *action, budgets, *limit,
+                    );
+                    return;
+                }
+                if *action >= 34 || m[i][34..].iter().any(|&x| x) {
                     return;
                 }
                 // Same candidate rule as the training-free test: the chosen
@@ -387,6 +399,7 @@ impl BatchAgent for MortalBatchAgent {
                 let l = hand.iter().sum::<u8>() / 3;
                 crate::algo::shanten::calc_all(&hand, l) == -1
             };
+        let is_pon_scene = with_scene && cans.can_pon && !cans.can_discard;
         let version = self.version;
         let state = state.clone();
         let sync_fields = Arc::clone(&self.sync_fields);
@@ -421,7 +434,10 @@ impl BatchAgent for MortalBatchAgent {
             action_idxs[index] = states.len();
             states.push(feature);
             scenes.push(
-                (with_scene && (state.last_self_tsumo().is_some() || complete_after_pon))
+                (with_scene
+                    && (state.last_self_tsumo().is_some()
+                        || complete_after_pon
+                        || is_pon_scene))
                     .then(|| state.clone()),
             );
             masks.push(mask);
