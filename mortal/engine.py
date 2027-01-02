@@ -5,8 +5,8 @@ import numpy as np
 from torch.distributions import Categorical
 from typing import *
 from obs_layout import (
-    FAN_WAITS_ROW, KAN_SELECT_ROW, LIVE_WAITS_ROW, PASS_TILE_ROW, SHANTEN_ROW,
-    TILES_SEEN_ROW, V2_DISCARD_ROW,
+    ANKAN_ROW, FAN_WAITS_ROW, FUURO_ROW, KAN_SELECT_ROW, LIVE_WAITS_ROW,
+    PASS_TILE_ROW, SHANTEN_ROW, TILES_SEEN_ROW, V2_DISCARD_ROW,
 )
 
 # 本地规则下每个花色内 1<->9 / 2<->8 ... 完全对称（顺子、七对、混/清一色、
@@ -122,10 +122,13 @@ class MortalEngine:
                 actions[i] = vt
 
     def _apply_pon_guard(self, obs, masks, actions, margin=1):
-        from libriichi.algo import shanten
+        from libriichi.algo import shanten, fan
 
-        def live_waits(c, ln, seen):
+        def waits_value(c, ln, seen, fuuro, ak):
+            if shanten(c, ln) != 0:
+                return 0, 0
             total = 0
+            value = 0
             for u in range(34):
                 if c[u] >= 4:
                     continue
@@ -133,10 +136,22 @@ class MortalEngine:
                 if rem <= 0:
                     continue
                 c[u] += 1
-                if shanten(c.tolist(), ln) == -1:
+                if shanten(c, ln) == -1:
                     total += rem
+                    value += rem * fan(c, fuuro, ak)
                 c[u] -= 1
-            return total
+            return total, value
+
+        def own_melds(o):
+            fuuro = []
+            for k in range(4):
+                row = FUURO_ROW + 2 * k
+                if o[row].max() > 0.5:
+                    tile = int(o[row].argmax())
+                    length = 4 if o[row + 1].max() > 0.5 else 3
+                    fuuro.append([tile] * length)
+            ak = [int(t) for t in np.where(o[ANKAN_ROW] > 0.5)[0]]
+            return fuuro, ak
 
         for i, a in enumerate(actions):
             if a != 45:
@@ -147,16 +162,21 @@ class MortalEngine:
             o = np.asarray(obs[i])
             counts = np.rint(o[:4].sum(axis=0)).astype(int)
             ln = 4 - max(0, 14 - int(counts.sum())) // 3
-            if shanten(counts.tolist(), ln) != 0:
+            counts_list = counts.tolist()
+            if shanten(counts_list, ln) != 0:
                 continue
             p = int(np.argmax(o[PASS_TILE_ROW]))
             if counts[p] < 2:
                 continue
             seen = np.rint(o[TILES_SEEN_ROW] * 4).astype(int)
-            lw0 = live_waits(counts, ln, seen)
+            fuuro, ak = own_melds(o)
+            lw0, v0 = waits_value(counts_list, ln, seen, fuuro, ak)
             h = counts.copy()
             h[p] -= 2
-            best = -1
+            fuuro_pon = fuuro + [[p, p, p]]
+            best_lw = -1
+            best_v = -1
+            best_vw = -1
             for t in range(34):
                 if h[t] <= 0:
                     continue
@@ -164,11 +184,20 @@ class MortalEngine:
                 h2[t] -= 1
                 if shanten(h2.tolist(), ln - 1) != 0:
                     continue
-                lw = live_waits(h2, ln - 1, seen)
-                if lw > best:
-                    best = lw
-            if best >= 0 and best - lw0 >= margin:
+                lw, fv = waits_value(h2.tolist(), ln - 1, seen, fuuro_pon, ak)
+                if lw > best_lw:
+                    best_lw = lw
+                if (fv, lw) > (best_v, best_vw):
+                    best_v = fv
+                    best_vw = lw
+            if best_lw >= 0 and best_lw - lw0 >= margin:
                 actions[i] = 41
+                continue
+            if best_vw >= 0 and best_v > 1.05 * max(v0, 1):
+                avg0 = v0 / lw0 if lw0 > 0 else 0.0
+                avg1 = best_v / best_vw if best_vw > 0 else 0.0
+                if avg1 >= avg0 + 0.5:
+                    actions[i] = 41
 
     def _apply_fan_guard(self, obs, masks, actions):
         # 听牌时若另一种听法的平均番数至少高 0.5，且“张数×番数”高出 5% 以上，
